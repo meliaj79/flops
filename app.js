@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=11';
-import { connect } from './backend.js?v=11';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=12';
+import { connect } from './backend.js?v=12';
 
-const VERSION = '1.0.11';
+const VERSION = '1.0.12';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 const S = {
   fb: null, auth: 'loading', authMode: 'login', api: null, me: null, myName: '', myHandle: '', netState: 'loading',
@@ -156,6 +156,7 @@ function onRoute() {
   if (S.tsub && !(S.route.view === 'tour' && S.route.id === S.tsub.id)) { S.tsub.off(); S.tsub = null; }
   if (S.route.view === 'tour' && !S.tsub) subscribeTour(S.route.id);
   if (S.route.view === 'practice' && !S.practice) startPractice();
+  if (applyUpdate()) return;
   syncGameSub();
   syncChat();
   render(); window.scrollTo(0, 0);
@@ -1037,5 +1038,30 @@ async function startOnline() {
   render();
 }
 boot();
+
+/* ---------------- self-update ----------------
+   Phones keep a saved copy of the app, so after each release they could show the old version for a while.
+   version.json is always fetched fresh; if it names a newer version, reload once at a fresh address.
+   Keep version.json in step with VERSION above. */
+async function checkUpdate() {
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return;
+    const v = (await r.json()).version;
+    if (!v || v === VERSION) return;
+    try { if (sessionStorage.getItem('flops-update') === v) return; } catch {} // already tried this version; don't loop
+    S.update = v;
+    applyUpdate();
+  } catch {}
+}
+function applyUpdate() {
+  // Never reload in the middle of a match; wait until you leave it (onRoute calls this again).
+  if (!S.update || S.route.view === 'game' || S.route.view === 'practice') return false;
+  try { sessionStorage.setItem('flops-update', S.update); } catch {}
+  location.replace(location.pathname + '?v=' + encodeURIComponent(S.update) + location.hash);
+  return true;
+}
+checkUpdate();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
 // Keep "5m ago" labels fresh on the home screen.
 setInterval(() => { if (S.route.view === 'home' && !document.hidden) render(); }, 60000);

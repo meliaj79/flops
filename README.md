@@ -78,3 +78,6 @@ Then open <http://localhost:8000>. To test online play locally, add `localhost` 
 
 ## Privacy policy
 `privacy.html` is published at https://meliaj79.github.io/flops/privacy.html and linked from Settings and the sign-up screen. Use that address in App Store Connect and Google Play Console. Update the page and its "Last updated" date if the app starts collecting anything new.
+
+## Updates
+The app checks `version.json` (always fetched fresh) when it opens and when you switch back to it. If the version there is newer than `VERSION` in `app.js`, it reloads itself once, but never in the middle of a match. When releasing, bump `VERSION`, `version.json` and the `?v=` numbers in `index.html` and `app.js` together.
