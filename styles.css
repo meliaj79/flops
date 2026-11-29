@@ -1,4 +1,4 @@
-/* Layout: one phone-width column on oxblood felt; boards stack, hand tray docks to the bottom. Single dark look by choice. */
+/* Layout: one phone-width column on oxblood felt; the match table fits one screen with no scrolling. Single dark look by choice. */
 :root{
   --felt:#2a0e17; --felt-hi:#45182a; --rail:#170810; --line:#5a2738;
   --ink:#f6ebe7; --muted:#caa8b0; --brass:#e6ad4c; --brass-ink:#2a1606;
@@ -63,42 +63,72 @@ label.field{display:grid;gap:4px;font-size:13px;color:var(--muted)}
 .card.s-s{color:var(--spade)} .card.s-h{color:var(--heart)} .card.s-d{color:var(--diamond)} .card.s-c{color:var(--club)}
 .card.slot{background:transparent;border:1.5px dashed var(--line);box-shadow:none}
 .card.back{background:repeating-linear-gradient(45deg, var(--felt-hi) 0 4px, var(--rail) 4px 8px);border-color:var(--line)}
-.card.big{--cw:clamp(44px, calc((100vw - 32px - 40px) / 5.2), 66px)}
 .card.used{opacity:.18}
 .card.sel{outline:3px solid var(--brass);outline-offset:1px}
 
-/* boards */
-.boards{display:grid;gap:10px}
-.board{border-radius:14px;border:1px solid var(--line);background:color-mix(in srgb, var(--rail) 55%, transparent);padding:10px;display:grid;gap:8px;text-align:left;width:100%}
-.board.active{border-color:var(--brass);box-shadow:0 0 0 1px var(--brass) inset}
-.board .head{display:flex;align-items:center;gap:8px;min-height:22px}
-.board .bn{font-family:var(--f-mono);font-weight:700;font-size:12px;color:var(--brass)}
-.board .hn{font-size:13px;color:var(--muted);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.board .cards{display:flex;gap:4px;align-items:center}
-.board .sep{width:8px;flex:none}
-.board .who{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);width:34px;flex:none}
-.res{font-family:var(--f-mono);font-size:12px;font-weight:700;padding:2px 7px;border-radius:6px}
+/* match table: fills exactly one screen. Top bar, opponent, five boards, your hand, buttons. */
+body.playing{overflow:hidden;overscroll-behavior:none}
+body.playing .wrap{padding-block:0;padding-left:max(10px, env(safe-area-inset-left, 0px));padding-right:max(10px, env(safe-area-inset-right, 0px))}
+.table{display:flex;flex-direction:column;gap:6px;height:100vh;height:calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));padding-block:6px 8px}
+.tbar{display:flex;align-items:center;gap:10px;flex:none}
+.tbar .grow{flex:1;min-width:0;line-height:1.25}
+.vs{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.score{font-weight:700;font-size:22px;white-space:nowrap}
+.score .dash{color:var(--muted);margin-inline:4px}
+
+.opp{display:flex;align-items:center;gap:10px;flex:none;padding:6px 10px;border-radius:12px;background:color-mix(in srgb, var(--rail) 55%, transparent);border:1px solid var(--line)}
+.pinfo{flex:1;min-width:0;line-height:1.25}
+.pinfo .nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ok{color:var(--win)}
+.fan{display:flex;flex:none}
+.fan .card{--cw:clamp(18px, 6vw, 28px);border-radius:4px}
+.fan .card + .card{margin-left:calc(var(--cw) * -.45)}
+
+.boards{flex:1;min-height:0;container-type:size;display:grid;grid-template-rows:repeat(5, minmax(0, 1fr));gap:5px}
+.brow{--cw:min(calc((100cqw - 68px) / 7), calc((20cqh - 16px) / 1.4), 58px);display:grid;grid-template-columns:16px auto auto;grid-template-areas:"n b m" "n h h";justify-content:center;align-content:center;column-gap:8px;padding:4px 8px;border-radius:12px;border:1px solid var(--line);background:color-mix(in srgb, var(--rail) 55%, transparent);text-align:left;min-height:0}
+.brow.active{border-color:var(--brass);box-shadow:0 0 0 1px var(--brass) inset}
+.brow .bn{grid-area:n;align-self:center;font-family:var(--f-mono);font-weight:700;font-size:12px;color:var(--brass);text-align:center}
+.brow .bc{grid-area:b;display:flex;gap:3px}
+.brow .pair{grid-area:m;display:flex;gap:3px}
+.brow .hn{grid-area:h;display:none;justify-content:space-between;gap:8px;font-size:11px;line-height:14px;color:var(--muted);white-space:nowrap;overflow:hidden}
+.brow .hn span{overflow:hidden;text-overflow:ellipsis}
+.brow .hn .win{color:var(--win);font-weight:600}
+/* Room for the hand-name line under each board */
+@container (min-height: 400px){
+  .brow{--cw:min(calc((100cqw - 68px) / 7), calc((20cqh - 32px) / 1.4), 58px)}
+  .brow .hn{display:flex}
+}
+/* Reveal: their pair | board | your pair */
+.brow.rev{--cw:min(calc((100cqw - 76px) / 9), calc((20cqh - 32px) / 1.4), 50px);grid-template-columns:16px auto auto auto;grid-template-areas:"n o b m" "n h h h"}
+.brow.rev .pair:not(.mine){grid-area:o}
+.brow.rev .hn{display:flex}
+.res{font-family:var(--f-mono);font-size:12px;font-weight:700;padding:2px 4px;border-radius:5px}
 .res.w{background:color-mix(in srgb, var(--win) 22%, transparent);color:var(--win)}
 .res.l{background:color-mix(in srgb, var(--lose) 18%, transparent);color:var(--lose)}
 .res.t{background:color-mix(in srgb, var(--tie) 18%, transparent);color:var(--tie)}
-.line{display:flex;align-items:center;gap:4px;min-width:0}
-.line .hn{font-size:13px;margin-left:6px;flex:1;min-width:0}
-.line.win .hn{color:var(--win);font-weight:600}
 
-/* game header */
-.gbar{display:flex;align-items:center;gap:10px;padding-block:4px 14px}
-.gbar .grow{flex:1;min-width:0}
-.score{display:flex;align-items:baseline;gap:8px;font-family:var(--f-mono);font-weight:700;font-size:26px}
-.score .dash{color:var(--muted);font-size:18px}
-.vs{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-
-/* tray */
-.tray{position:sticky;bottom:0;margin-top:14px;padding:12px;padding-bottom:calc(12px + env(safe-area-inset-bottom, 0px));border-radius:16px 16px 0 0;background:color-mix(in srgb, var(--rail) 92%, transparent);backdrop-filter:blur(6px);border:1px solid var(--line);border-bottom:0;display:grid;gap:10px;z-index:5}
-.hand{display:grid;grid-template-columns:repeat(5, auto);justify-content:center;gap:6px}
-.trayhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.summary{display:grid;gap:4px;text-align:center;padding:6px 0}
-.summary .big{font-family:var(--f-display);font-weight:800;font-size:28px}
+.hand{flex:none;display:grid;grid-template-columns:repeat(10, auto);justify-content:center;gap:4px}
+.hand .card{--cw:min(calc((100vw - 20px - 36px) / 10), 52px)}
+.summary{flex:none;display:grid;gap:2px;text-align:center;padding:2px 0}
+.summary .big{font-family:var(--f-display);font-weight:800;font-size:24px;margin-left:6px}
+.verdict{font-weight:700;font-size:17px}
 .scoop{color:var(--brass)}
+.actions{flex:none;display:flex;gap:6px;align-items:center}
+.actions:empty{display:none}
+.actions .btn.sm{min-height:46px}
+.actions .grow{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chatbtn{position:relative;width:46px;padding:0;display:grid;place-items:center;flex:none}
+.badge{position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;padding:0 5px;border-radius:99px;background:var(--heart);color:#fff;font-size:11px;font-weight:700;line-height:20px;text-align:center}
+
+/* chat sheet */
+.sheet{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
+.sheet-card{width:100%;max-width:560px;max-height:70dvh;display:flex;flex-direction:column;gap:10px;padding:14px;padding-bottom:calc(14px + env(safe-area-inset-bottom, 0px));background:var(--rail);border:1px solid var(--line);border-bottom:0;border-radius:16px 16px 0 0}
+.sheet-head{display:flex;align-items:center;justify-content:space-between}
+.msgs{flex:1;min-height:120px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+.msg{max-width:80%;align-self:flex-start;padding:7px 11px;border-radius:12px;background:var(--felt-hi)}
+.msg.me{align-self:flex-end;background:color-mix(in srgb, var(--brass) 28%, var(--rail))}
+.msg .who{font-size:11px;color:var(--muted)}
+.msg .txt{overflow-wrap:anywhere}
 
 /* standings */
 .tablewrap{overflow-x:auto}
@@ -109,9 +139,10 @@ td.n,th.n{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabula
 
 .rules{display:grid;gap:8px;font-size:14px;max-width:62ch}
 .rules p{margin:0}
+.playing .toast{bottom:auto;top:calc(56px + env(safe-area-inset-top, 0px))}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom, 0px));background:var(--ivory);color:var(--spade);padding:10px 16px;border-radius:12px;font-weight:600;font-size:14px;z-index:50;max-width:calc(100vw - 32px);box-shadow:0 6px 20px rgba(0,0,0,.4)}
 @media (prefers-reduced-motion: no-preference){
-  .board,.card{transition:border-color .15s, opacity .15s, transform .12s}
+  .brow,.card{transition:border-color .15s, opacity .15s, transform .12s}
   .card:active{transform:scale(.96)}
   .flip{animation:flip .35s ease-out both}
   @keyframes flip{from{transform:rotateY(80deg);opacity:.3}to{transform:none;opacity:1}}

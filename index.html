@@ -16,6 +16,13 @@
 <body>
   <div class="wrap" id="app"></div>
   <div class="toast" id="toast" hidden></div>
+  <div class="sheet" id="chat" hidden role="dialog" aria-label="Match chat">
+    <div class="sheet-card">
+      <div class="sheet-head"><b>Chat</b><button class="btn ghost sm" data-chat="close">Close</button></div>
+      <div class="msgs" id="chat-msgs"></div>
+      <form class="namebox" id="chat-form"><input type="text" id="chat-input" maxlength="200" placeholder="Message" autocomplete="off" aria-label="Message"><button class="btn" type="submit">Send</button></form>
+    </div>
+  </div>
 
   <!-- Firebase (compat build) for online play -->
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>

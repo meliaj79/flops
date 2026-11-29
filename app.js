@@ -8,6 +8,7 @@ const S = {
   names: {}, pending: new Set(),
   drafts: {}, active: {}, sortBy: 'suit',
   practice: null, route: { view: 'home' }, tsub: null, tname: '', nameDraft: '',
+  msgs: {}, csub: null, chatOpen: false,
 };
 const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -66,6 +67,7 @@ function onRoute() {
   if (S.tsub && !(S.route.view === 'tour' && S.route.id === S.tsub.id)) { S.tsub.off(); S.tsub = null; }
   if (S.route.view === 'tour' && !S.tsub) subscribeTour(S.route.id);
   if (S.route.view === 'practice' && !S.practice) startPractice();
+  syncChat();
   render(); window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', onRoute);
@@ -80,6 +82,7 @@ function render() {
   else if (v === 'game') html = S.games[S.route.id] ? renderGame(S.games[S.route.id]) : renderMissing('match');
   else if (v === 'tour') html = S.tours[S.route.id] ? renderTour(S.tours[S.route.id]) : renderMissing('tournament');
   app.innerHTML = html;
+  document.body.classList.toggle('playing', !!app.querySelector('.table'));
   const ti = document.getElementById('tname'); if (ti) ti.value = S.tname;
   const ni = document.getElementById('pname'); if (ni) ni.value = S.nameDraft;
   resolveNames();
@@ -202,72 +205,90 @@ function renderGame(g) {
   const draft = seat ? (locked ? P[seat] : S.drafts[dkey]) : null;
   const active = S.active[dkey] ?? 0;
   const meLabel = seat ? 'You' : 'P1', themLabel = seat ? 'Them' : 'P2';
+  const mySeat = seat || 'p1', opSeat = seat ? opp : 'p2';
+  const backs = n => Array(n).fill('<span class="card back"></span>').join('');
 
+  // Top bar: back, who's playing, match score
   const head = `
-  <div class="gbar">
+  <div class="tbar">
     <button class="btn ghost sm" data-act="home" aria-label="Back to lobby">←</button>
-    <div class="grow"><div class="vs">${esc(seat ? 'You' : want(g.p1))} vs ${esc(want(themId))}</div><div class="small muted">${g.tid ? esc(g.tname || 'Tournament') + ' · ' : ''}Deal ${k} of ${g.deals}${g.local ? ' · practice' : ''}</div></div>
-    <div class="score"><span>${fmt(myTot)}</span><span class="dash">–</span><span>${fmt(opTot)}</span></div>
+    <div class="grow"><div class="vs">${esc(seat ? 'vs ' + want(themId) : want(g.p1) + ' vs ' + want(g.p2))}</div><div class="small muted">${g.tid ? esc(g.tname || 'Tournament') + ' · ' : ''}Deal ${k} of ${g.deals}${g.local ? ' · practice' : ''}</div></div>
+    <div class="score num" aria-label="Match score">${fmt(myTot)}<span class="dash">–</span>${fmt(opTot)}</div>
   </div>`;
 
-  const boards = d.boards.map((b, i) => {
-    const mine = draft ? [draft[i * 2], draft[i * 2 + 1]] : [null, null];
+  // Opponent: name, status and their 10 cards face down
+  const opStatus = result ? `${fmt(result[opSeat])} this deal` : P[opSeat] ? 'Locked in' : 'Setting boards…';
+  const oppZone = `
+  <div class="opp">
+    <div class="pinfo"><div class="nm">${esc(want(seat ? themId : g.p2))}</div><div class="small ${P[opSeat] && !result ? 'ok' : 'muted'}">${opStatus}</div></div>
+    ${result ? '' : `<div class="fan" aria-label="Opponent's cards, face down">${backs(10)}</div>`}
+  </div>`;
+
+  // Five boards in the middle. While playing: board, then your pair. At reveal: their pair, board, your pair.
+  const rows = d.boards.map((b, i) => {
+    const boardCards = `<div class="bc">${b.map(c => cardHTML(c)).join('')}</div>`;
     if (result) {
       const br = result.boards[i];
-      const mySeat = seat || 'p1', opSeat = seat ? opp : 'p2';
       const mv = mySeat === 'p2' ? br.c : br.a, ov = mySeat === 'p2' ? br.a : br.c;
       const myPair = P[mySeat].slice(i * 2, i * 2 + 2), opPair = P[opSeat].slice(i * 2, i * 2 + 2);
       const iw = br.w === mySeat, ow = br.w === opSeat;
-      const chip = br.w === 'tie' ? '<span class="res t">½–½</span>' : iw ? `<span class="res w">${meLabel} +1</span>` : `<span class="res l">${themLabel} +1</span>`;
-      return `<div class="board"><div class="head"><span class="bn">BOARD ${i + 1}</span><span class="hn"></span>${chip}</div>
-        <div class="cards">${b.map(c => cardHTML(c)).join('')}</div>
-        <div class="line ${iw ? 'win' : ''}"><span class="who">${meLabel}</span>${myPair.map(c => cardHTML(c, 'flip')).join('')}<span class="hn">${esc(handName(mv))}</span></div>
-        <div class="line ${ow ? 'win' : ''}"><span class="who">${themLabel}</span>${opPair.map(c => cardHTML(c, 'flip')).join('')}<span class="hn">${esc(handName(ov))}</span></div></div>`;
+      const tag = br.w === 'tie' ? '<span class="res t" title="Tied">½</span>' : iw ? `<span class="res w" title="${meLabel} won">W</span>` : `<span class="res l" title="${themLabel} won">L</span>`;
+      return `<div class="brow rev">
+        <div class="bn">${tag}</div>
+        <div class="pair">${opPair.map(c => cardHTML(c, 'flip')).join('')}</div>${boardCards}<div class="pair mine">${myPair.map(c => cardHTML(c, 'flip')).join('')}</div>
+        <div class="hn"><span class="${ow ? 'win' : ''}">${themLabel}: ${esc(handName(ov))}</span><span class="${iw ? 'win' : ''}">${meLabel}: ${esc(handName(mv))}</span></div></div>`;
     }
     if (seat) {
+      const mine = [draft[i * 2], draft[i * 2 + 1]];
       const preview = mine[0] && mine[1] ? handName(bestOmaha(mine, b)) : '';
       const isActive = !locked && i === active;
-      const slots = mine.map((c, j) => (c ? cardHTML(c, '', locked ? '' : `role="button" tabindex="0" data-act="unplace" data-slot="${i * 2 + j}"`) : cardHTML(null))).join('');
-      return `<div class="board ${isActive ? 'active' : ''}" ${locked ? '' : `role="button" tabindex="0" data-act="board" data-b="${i}"`}><div class="head"><span class="bn">BOARD ${i + 1}</span><span class="hn">${esc(preview || (isActive ? 'Tap two cards for this board' : ''))}</span></div><div class="cards">${b.map(c => cardHTML(c)).join('')}<span class="sep"></span>${slots}</div></div>`;
+      const slots = mine.map((c, j) => (c ? cardHTML(c, '', locked ? '' : `role="button" tabindex="0" data-act="unplace" data-slot="${i * 2 + j}" aria-label="Take back"`) : cardHTML(null))).join('');
+      return `<div class="brow ${isActive ? 'active' : ''}" ${locked ? '' : `role="button" tabindex="0" data-act="board" data-b="${i}" aria-label="Board ${i + 1}"`}>
+        <div class="bn">${i + 1}</div>${boardCards}<div class="pair mine">${slots}</div>
+        <div class="hn"><span></span><span>${esc(preview)}</span></div></div>`;
     }
-    return `<div class="board"><div class="head"><span class="bn">BOARD ${i + 1}</span></div><div class="cards">${b.map(c => cardHTML(c)).join('')}</div></div>`;
+    return `<div class="brow"><div class="bn">${i + 1}</div>${boardCards}<div class="pair">${backs(2)}</div><div class="hn"></div></div>`;
   }).join('');
 
-  let tray;
+  // Bottom: your hand in one row (or the deal result), then the action buttons
+  const chatBtn = g.local ? '' : (() => {
+    const n = unread(g.id);
+    return `<button class="btn ghost sm chatbtn" data-act="chat" aria-label="Chat${n ? `, ${n} unread` : ''}"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 3C6.5 3 2 6.6 2 11c0 2.4 1.3 4.5 3.4 6L4.6 21l4.3-2.4c1 .3 2 .4 3.1.4 5.5 0 10-3.6 10-8s-4.5-8-10-8z"/></svg>${n ? `<span class="badge">${n > 9 ? '9+' : n}</span>` : ''}</button>`;
+  })();
+
+  let bottom, actions;
   if (result) {
-    const mySeat = seat || 'p1';
-    const mp = result[mySeat], op = result[mySeat === 'p1' ? 'p2' : 'p1'];
+    const mp = result[mySeat], op = result[opSeat];
     const scoopMe = result.scoop === mySeat, scoopThem = result.scoop && !scoopMe;
     let verdict = '';
     if (T.done) verdict = myTot > opTot ? (seat ? 'You win the match' : `${want(g.p1)} wins`) : myTot < opTot ? (seat ? `${want(themId)} wins the match` : `${want(g.p2)} wins`) : 'Match drawn';
-    tray = `<div class="tray"><div class="summary">
-      <div class="eyebrow">Deal ${k} result</div>
-      <div class="big num">${fmt(mp)} – ${fmt(op)}</div>
+    const hist = T.hist.length > 1 ? `<div class="small muted num">${T.hist.map((h, i) => `D${i + 1} ${fmt(h[mySeat])}–${fmt(h[opSeat])}${h.scoop ? '*' : ''}`).join(' · ')}</div>` : '';
+    bottom = `<div class="summary">
+      <div><span class="eyebrow">Deal ${k}</span> <span class="big num">${fmt(mp)} – ${fmt(op)}</span></div>
       ${scoopMe ? `<div class="scoop">${seat ? 'You' : 'P1'} scooped all five boards. +2 bonus</div>` : scoopThem ? `<div class="scoop">${seat ? 'They' : 'P2'} scooped all five boards. +2 bonus</div>` : ''}
-      ${T.done ? `<div style="font-weight:700;font-size:18px">${esc(verdict)} <span class="num">${fmt(myTot)}–${fmt(opTot)}</span></div>` : ''}
-      </div>
-      ${T.done ? (g.local ? '<button class="btn wide" data-act="practice-new">Play another practice match</button>' : '<button class="btn wide ghost" data-act="home">Back to lobby</button>') : seat ? `<button class="btn wide" data-act="next">Deal ${k + 1}</button>` : ''}
+      ${T.done ? `<div class="verdict">${esc(verdict)} <span class="num">${fmt(myTot)}–${fmt(opTot)}</span></div>` : ''}${hist}
     </div>`;
-  } else if (seat && locked) {
-    tray = `<div class="tray"><div class="summary"><div class="eyebrow">Locked in</div><div>Waiting for ${esc(want(themId))} to set their boards…</div></div></div>`;
+    actions = T.done
+      ? (g.local ? '<button class="btn grow" data-act="practice-new">Play another practice match</button>' : '<button class="btn ghost grow" data-act="home">Back to lobby</button>')
+      : seat ? `<button class="btn grow" data-act="next">Deal ${k + 1}</button>` : '';
   } else if (seat) {
     const placed = new Set(draft.filter(Boolean));
     const full = placed.size === 10;
-    tray = `<div class="tray">
-      <div class="trayhead"><span class="small muted">${full ? 'All boards set' : `Board ${active + 1}: tap ${draft[active * 2] ? 'one more card' : 'two cards'}`}</span>
-      <span class="row" style="gap:6px"><button class="btn ghost sm" data-act="sort">${S.sortBy === 'suit' ? 'By rank' : 'By suit'}</button><button class="btn ghost sm" data-act="clear" ${placed.size ? '' : 'disabled'}>Clear</button></span></div>
-      <div class="hand">${sortHand(hand).map(c => cardHTML(c, 'big' + (placed.has(c) ? ' used' : ''), placed.has(c) ? 'aria-disabled="true"' : `role="button" tabindex="0" data-act="place" data-card="${c}"`)).join('')}</div>
-      <button class="btn wide" data-act="lock" ${full ? '' : 'disabled'}>Lock in</button>
-    </div>`;
+    bottom = `<div class="hand">${sortHand(hand).map(c => cardHTML(c, placed.has(c) ? 'used' : '', placed.has(c) || locked ? 'aria-disabled="true"' : `role="button" tabindex="0" data-act="place" data-card="${c}"`)).join('')}</div>`;
+    if (locked) actions = `<button class="btn grow" disabled>Waiting for ${esc(want(themId))}…</button>`;
+    else {
+      const need = draft[active * 2] ? 1 : 2;
+      actions = `<button class="btn ghost sm" data-act="sort">${S.sortBy === 'suit' ? 'By rank' : 'By suit'}</button>
+        <button class="btn ghost sm" data-act="clear" ${placed.size ? '' : 'disabled'}>Clear</button>
+        <button class="btn grow" data-act="lock" ${full ? '' : 'disabled'}>${full ? 'Lock in' : `Board ${active + 1}: pick ${need}`}</button>`;
+    }
   } else {
-    tray = `<div class="tray"><div class="summary small muted">You're watching this match. Hands show once both players lock in.</div></div>`;
+    bottom = `<div class="summary small muted">You're watching this match. Hands show once both players lock in.</div>`;
+    actions = '';
   }
 
-  const hist = T.hist.length > (result ? 1 : 0)
-    ? `<div class="small muted num" style="padding-top:12px">${T.hist.map((h, i) => `D${i + 1} ${fmt(seat === 'p2' ? h.p2 : h.p1)}–${fmt(seat === 'p2' ? h.p1 : h.p2)}${h.scoop ? '*' : ''}`).join(' · ')}</div>`
-    : '';
   if (T.done && !g.local && g.status !== 'done' && seat && S.api) S.api.markDone(g.id).catch(() => {});
-  return head + `<div class="boards">${boards}</div>` + hist + tray;
+  return `<div class="table ${result ? 'revealed' : ''}">${head}${oppZone}<div class="boards">${rows}</div>${bottom}<div class="actions">${chatBtn}${actions}</div></div>`;
 }
 
 /* ---------------- tournaments ---------------- */
@@ -354,6 +375,7 @@ async function act(a, el, e) {
     case 'practice-new': startPractice(S.practice?.deals || 5); render(); return window.scrollTo(0, 0);
     case 'open': return go('g-' + el.dataset.id);
     case 'opentour': return go('t-' + el.dataset.id);
+    case 'chat': return openChat();
     case 'sort': S.sortBy = S.sortBy === 'suit' ? 'rank' : 'suit'; return render();
   }
 
@@ -447,6 +469,60 @@ async function act(a, el, e) {
   }
 }
 
+/* ---------------- chat (online matches) ---------------- */
+const chatEl = document.getElementById('chat'), chatMsgs = document.getElementById('chat-msgs');
+const chatForm = document.getElementById('chat-form'), chatInput = document.getElementById('chat-input');
+function seenAt(gid) { try { return +localStorage.getItem('flops-seen-' + gid) || 0; } catch { return 0; } }
+function unread(gid) { const seen = seenAt(gid); return (S.msgs[gid] || []).filter(m => m.uid !== S.me && m.at > seen).length; }
+function markSeen(gid) {
+  const ms = S.msgs[gid] || [];
+  if (ms.length) try { localStorage.setItem('flops-seen-' + gid, ms[ms.length - 1].at); } catch {}
+}
+/** Listen to the open match's messages; stop when leaving it. */
+function syncChat() {
+  const id = S.api && S.route.view === 'game' ? S.route.id : null;
+  if ((S.csub && S.csub.id) === id) return;
+  if (S.csub) { S.csub.off(); S.csub = null; }
+  closeChat();
+  if (!id) return;
+  const off = S.api.watchMessages(id, ms => {
+    S.msgs[id] = ms;
+    if (S.chatOpen) { markSeen(id); renderChat(); }
+    render();
+  }, err => console.error(err));
+  S.csub = { id, off };
+}
+function renderChat() {
+  const g = S.games[S.route.id];
+  if (!g) return;
+  const ms = S.msgs[g.id] || [];
+  chatMsgs.innerHTML = ms.length
+    ? ms.map(m => `<div class="msg ${m.uid === S.me ? 'me' : ''}"><div class="who">${esc(m.uid === S.me ? 'You' : want(m.uid))}</div><div class="txt">${esc(m.text)}</div></div>`).join('')
+    : '<div class="empty">No messages yet. Say hi.</div>';
+  chatMsgs.scrollTop = chatMsgs.scrollHeight;
+  chatForm.hidden = !seatOf(g);
+}
+function openChat() {
+  if (!S.csub) return;
+  S.chatOpen = true; chatEl.hidden = false;
+  markSeen(S.csub.id); renderChat(); render();
+}
+function closeChat() {
+  if (!S.chatOpen) return;
+  S.chatOpen = false; chatEl.hidden = true;
+  if (S.csub) render();
+}
+chatEl.addEventListener('click', e => { if (e.target === chatEl || e.target.closest('[data-chat=close]')) closeChat(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.chatOpen) closeChat(); });
+chatForm.addEventListener('submit', async e => {
+  e.preventDefault();
+  const text = chatInput.value.trim().slice(0, 200);
+  if (!text || !S.csub) return;
+  chatInput.value = '';
+  try { await S.api.sendMessage(S.csub.id, text); }
+  catch (err) { chatInput.value = text; toast(errMsg(err, "Couldn't send. Try again.")); }
+});
+
 /* ---------------- data wiring ---------------- */
 function subscribeTour(id) {
   if (!S.api) return;
@@ -478,6 +554,7 @@ async function boot() {
   }, err => { console.error(err); clearTimeout(slow); S.netState = 'error'; render(); });
   api.watchTours(m => { S.tours = m; render(); }, () => {});
   if (S.route.view === 'tour') subscribeTour(S.route.id);
+  syncChat();
   render();
 }
 boot();

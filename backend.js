@@ -78,6 +78,15 @@ function makeBackend(db, me) {
       });
     },
 
+    /* ---- chat ---- */
+    watchMessages(gid, next, error) {
+      return db.collection(`games/${gid}/messages`).orderBy('at').limitToLast(100)
+        .onSnapshot(s => next(s.docs.map(d => d.data())), error);
+    },
+    sendMessage(gid, text) {
+      return db.collection(`games/${gid}/messages`).add({ uid: me, text, at: now() });
+    },
+
     /* ---- tournaments ---- */
     async createTour(t) {
       await db.doc('tournaments/' + t.id).set(t);
