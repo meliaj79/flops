@@ -137,7 +137,16 @@ export function matchTotals(g) {
     if (!s) break;
     p1 += s.p1; p2 += s.p2; hist.push(s);
   }
-  return { p1, p2, hist, done: hist.length >= g.deals };
+  // Match goal: g.deals hands (0 = no limit) and/or first to g.target points (0 or missing = no target).
+  // A tie at the finish line keeps the match going until someone is ahead.
+  const n = hist.length;
+  const byHands = g.deals > 0 && n >= g.deals;
+  const byPoints = g.target > 0 && Math.max(p1, p2) >= g.target && p1 !== p2;
+  // A player can resign at any time (g.resigned = 'p1' or 'p2'); the other player wins.
+  const resigned = g.resigned || null;
+  const done = !!resigned || (n > 0 && (byHands || byPoints));
+  const winner = resigned ? (resigned === 'p1' ? 'p2' : 'p1') : done ? (p1 > p2 ? 'p1' : p2 > p1 ? 'p2' : 'draw') : null;
+  return { p1, p2, hist, done, winner, resigned };
 }
 
 export const fmt = n => (Math.round(n * 2) / 2).toString().replace('.5', '½');

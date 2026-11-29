@@ -51,7 +51,7 @@ Open the site, create an account, verify your email, choose a name and @username
 - **First open:** create an account with your email and a password, tap the link in the verification email, then pick your name and a unique **@username**. *Forgot your password?* on the log-in screen emails a reset link. Practice mode works without an account.
 - **Username:** Usernames are first come, first served and can't be changed.
 - **Home** lists your games: whose turn it is, the latest chat message, your score lead (green) or deficit (red), and when it was last played. Your turn comes first.
-- **New game:** type a friend's @username to start a match with them straight away, or create an **invite link** to send to someone. Or practise against the bot.
+- **New game:** tap **NEW GAME**, choose the game, then pick an opponent: someone you've played recently, a friend found with 🔍 by @username, or the practice bot. Tap the flag box to **set a goal**: a number of hands, a points target, or both (whichever comes first). Then tap **Create**. You can also **invite with a link**.
 - **At the table:** tap a board, then tap two cards from your hand. Tap a placed card to take it back. Tap **SET** when all five boards are filled.
 - **Chat:** in an online match, tap the green speech bubble to message your opponent.
 - **Tourneys:** create a tournament; players tap **Join**, and the host taps **Start**. Every player gets one match against every other player. Standings rank by match wins (draw = ½), then board-point difference.

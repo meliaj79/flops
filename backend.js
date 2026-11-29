@@ -1,6 +1,6 @@
 // Online play through Firebase: Firestore + email/password accounts with email verification.
 // connect() resolves null when Firebase isn't configured; the app then runs in practice-only mode.
-import { firebaseConfig } from './firebase-config.js?v=5';
+import { firebaseConfig } from './firebase-config.js?v=7';
 
 export async function connect() {
   const fb = window.firebase;
@@ -120,6 +120,8 @@ function makeBackend(db, auth, me, fb) {
     },
     // Idempotent: both players tapping "next deal" write the same number.
     setDeal(gid, k) { return db.doc('games/' + gid).update({ deal: k, updatedAt: now() }); },
+    /** Give up the match; seat is 'p1' or 'p2'. */
+    resign(gid, seat) { return db.doc('games/' + gid).update({ resigned: seat, status: 'done', updatedAt: now() }); },
     markDone(gid) { return db.doc('games/' + gid).update({ status: 'done' }); },
     deleteGame(gid) { return db.doc('games/' + gid).delete(); },
     /** Take the empty seat. Resolves 'ok', 'taken' or 'gone'. */
