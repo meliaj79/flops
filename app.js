@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=17';
-import { connect } from './backend.js?v=17';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=18';
+import { connect } from './backend.js?v=18';
 
-const VERSION = '1.0.17';
+const VERSION = '1.0.18';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 const S = {
   fb: null, auth: 'loading', authMode: 'login', api: null, me: null, myName: '', myHandle: '', netState: 'loading',
@@ -200,7 +200,9 @@ document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preven
 
 /* ---------------- render ---------------- */
 function render() {
+  if (S.swiping) { S.renderLater = true; return; } // don't redraw under a finger mid-drag
   const v = S.route.view;
+  if (v !== 'home') S.swipeOpen = null;
   let html = '';
   if (v === 'home') html = renderHome();
   else if (v === 'new') html = renderNew();
@@ -273,12 +275,84 @@ function gameRow(g) {
     : lm ? esc((lm.uid === S.me ? 'You: ' : '') + lm.text)
     : st.label;
   const tag = g.p2 ? `<span class="tag ${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}">${diff > 0 ? '+' : diff < 0 ? '−' : ''}${fmt(Math.abs(diff))}</span>` : '';
-  return `<button class="grow-row" data-act="open" data-id="${esc(g.id)}">
+  const row = `<button class="grow-row" data-act="open" data-id="${esc(g.id)}">
     ${avatar(opp, 'lg')}
     <div class="gi"><div class="t">${esc(opp ? want(opp) : 'Invite link')}</div><div class="s ${unseen ? 'unread' : ''}">${g.tid ? esc(g.tname || 'Tournament') + ' · ' : ''}${sub}</div></div>
     <div class="gr">${tag}<div class="ago">${ago(g.updatedAt || g.createdAt)}</div></div>
   </button>`;
+  // Live matches can be dragged left to show a Resign button behind the row.
+  if (!g.p2 || T.done) return row;
+  const open = S.swipeOpen === g.id;
+  return `<div class="swipe${open ? ' open' : ''}" data-id="${esc(g.id)}">
+    <button class="sact" data-act="resign" data-id="${esc(g.id)}" ${open ? '' : 'tabindex="-1" aria-hidden="true"'}>${ICON.flag}<span>Resign</span></button>
+    ${row}
+  </div>`;
 }
+
+/* Drag a game row left to reveal Resign. Vertical drags still scroll the list. */
+const SWIPE_W = 96;
+let drag = null;
+function closeSwipe(except) {
+  for (const el of app.querySelectorAll('.swipe.open')) {
+    if (el === except) continue;
+    el.classList.remove('open');
+    const b = el.querySelector('.sact'); b.tabIndex = -1; b.setAttribute('aria-hidden', 'true');
+  }
+  if (!except) S.swipeOpen = null;
+}
+function setSwipe(el, open) {
+  el.classList.toggle('open', open);
+  const b = el.querySelector('.sact');
+  b.tabIndex = open ? 0 : -1;
+  if (open) b.removeAttribute('aria-hidden'); else b.setAttribute('aria-hidden', 'true');
+  S.swipeOpen = open ? el.dataset.id : null;
+}
+app.addEventListener('pointerdown', e => {
+  if (e.button || drag) return;
+  const sw = e.target.closest('.swipe');
+  if (!sw || e.target.closest('.sact')) return;
+  const row = sw.querySelector('.grow-row');
+  drag = { sw, row, id: e.pointerId, x: e.clientX, y: e.clientY, base: sw.classList.contains('open') ? -SWIPE_W : 0, dx: 0, mode: null, v: 0, t: e.timeStamp, lx: e.clientX };
+});
+app.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!drag.mode) {
+    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+    drag.mode = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+    if (drag.mode === 'y') return;
+    S.swiping = true;
+    closeSwipe(drag.sw);
+    drag.sw.classList.add('dragging');
+    try { drag.sw.setPointerCapture(e.pointerId); } catch {}
+  }
+  if (drag.mode !== 'x') return;
+  let x = drag.base + dx;
+  if (x > 0) x = 0;
+  if (x < -SWIPE_W) x = -SWIPE_W - (-SWIPE_W - x) / 4; // rubber band past the button
+  const dt = e.timeStamp - drag.t;
+  if (dt > 0) { drag.v = (e.clientX - drag.lx) / dt; drag.t = e.timeStamp; drag.lx = e.clientX; }
+  drag.dx = x;
+  drag.row.style.transform = `translateX(${x}px)`;
+});
+function endDrag(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const d = drag; drag = null;
+  if (d.mode !== 'x') return;
+  d.sw.classList.remove('dragging');
+  d.row.style.transform = '';
+  // A quick flick, or dragging past halfway, decides open or closed.
+  const flick = Math.abs(d.v) > 0.5 && Math.abs(d.dx - d.base) > 16;
+  const open = e.type === 'pointercancel' ? d.base !== 0 : flick ? d.v < 0 : d.dx < -SWIPE_W / 2;
+  setSwipe(d.sw, open);
+  if (open) buzz(8);
+  d.sw.dataset.dragged = '1'; // swallow the click that follows a drag
+  setTimeout(() => { delete d.sw.dataset.dragged; }, 0);
+  S.swiping = false;
+  if (S.renderLater) { S.renderLater = false; render(); }
+}
+app.addEventListener('pointerup', endDrag);
+app.addEventListener('pointercancel', endDrag);
 function renderHome() {
   const gear = `<button class="iconbtn" data-act="go" data-to="settings" aria-label="Settings">${ICON.gear}</button>`;
   if (S.api && !S.myHandle) return topBar('Flops') + renderSetup();
@@ -696,6 +770,10 @@ const errMsg = (e, fallback) => (e && e.code === 'permission-denied' ? "You don'
 const inviteUrl = id => location.origin + location.pathname + '#g-' + id;
 
 app.addEventListener('click', e => {
+  const sw = e.target.closest('.swipe');
+  if (sw && sw.dataset.dragged) return;
+  // While a Resign button is showing, a tap anywhere else just closes it.
+  if (S.swipeOpen && !e.target.closest('.sact')) { closeSwipe(); return; }
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;
   if (el.classList.contains('modal') && e.target !== el) return; // a tap inside a pop-up doesn't close it
@@ -822,6 +900,9 @@ async function act(a, el, e) {
     case 'menu': S.menu = !S.menu; return render();
     case 'resign': {
       S.menu = false;
+      const fromList = !!el.dataset.id;
+      if (fromList) S.swipeOpen = null;
+      const g = fromList ? S.games[el.dataset.id] : currentGame();
       const seat = g && seatOf(g);
       if (!seat || matchTotals(g).done) return render();
       const them = g.local ? 'The bot' : want(g[seat === 'p1' ? 'p2' : 'p1']);
