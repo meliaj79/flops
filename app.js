@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=16';
-import { connect } from './backend.js?v=16';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=17';
+import { connect } from './backend.js?v=17';
 
-const VERSION = '1.0.16';
+const VERSION = '1.0.17';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 const S = {
   fb: null, auth: 'loading', authMode: 'login', api: null, me: null, myName: '', myHandle: '', netState: 'loading',
@@ -165,18 +165,32 @@ window.addEventListener('hashchange', onRoute);
 
 /* Launch screen (in index.html): stays up until the first real screen is ready, at least briefly so it doesn't flash, and never more than 8s. */
 const splashStart = Date.now();
+let splashTimer = null;
 function splashReady() {
+  if (!S.updateChecked) return false;                                // an update would reload: keep covering
   if (['error', 'off'].includes(S.netState)) return true;           // no connection: show the message
   if (S.auth === 'out' || S.auth === 'verify') return true;         // login screens
   if (S.auth === 'in') return !!S.api && (S.profileIn && (S.gamesIn || !S.myHandle)); // home with your games
   return false;
 }
-function hideSplash(force) {
+function hideSplash(force, now) {
   const el = document.getElementById('splash');
-  if (!el || el.classList.contains('gone') || !(force || splashReady())) return;
-  setTimeout(() => { el.classList.add('gone'); setTimeout(() => el.remove(), 400); }, Math.max(0, 600 - (Date.now() - splashStart)));
+  if (!el || el.hidden || el.classList.contains('gone') || splashTimer || !(force || splashReady())) return;
+  splashTimer = setTimeout(() => {
+    splashTimer = null;
+    el.classList.add('gone');
+    setTimeout(() => { if (el.classList.contains('gone')) el.hidden = true; }, now ? 150 : 400);
+  }, now ? 0 : Math.max(0, 600 - (Date.now() - splashStart)));
 }
 setTimeout(() => hideSplash(true), 8000);
+// iPhones save a picture of the app when you leave it and show it on return, so put the launch screen up first.
+// If the app is still running when you come back, it goes away straight away.
+document.addEventListener('visibilitychange', () => {
+  const el = document.getElementById('splash');
+  if (!el) return;
+  if (document.hidden) { clearTimeout(splashTimer); splashTimer = null; el.style.transition = 'none'; el.classList.remove('gone'); el.hidden = false; }
+  else { el.style.transition = 'opacity .15s ease'; requestAnimationFrame(() => hideSplash(true, true)); }
+});
 
 /** The page never scrolls; screens scroll inside #app, so "back to top" means that. */
 function toTop() { app.scrollTop = 0; const gl = app.querySelector('.glist'); if (gl) gl.scrollTop = 0; }
@@ -1072,8 +1086,12 @@ boot();
    version.json is always fetched fresh; if it names a newer version, reload once at a fresh address.
    Keep version.json in step with VERSION above. */
 async function checkUpdate() {
+  try { await findUpdate(); } finally { S.updateChecked = true; if (!S.update) hideSplash(); }
+}
+async function findUpdate() {
   try {
-    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 3000); // don't hold up the launch screen on a bad connection
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store', signal: ctl.signal });
     if (!r.ok) return;
     const v = (await r.json()).version;
     if (!v || v === VERSION) return;
