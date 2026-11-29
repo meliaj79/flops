@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=15';
-import { connect } from './backend.js?v=15';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=16';
+import { connect } from './backend.js?v=16';
 
-const VERSION = '1.0.15';
+const VERSION = '1.0.16';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 const S = {
   fb: null, auth: 'loading', authMode: 'login', api: null, me: null, myName: '', myHandle: '', netState: 'loading',
@@ -163,6 +163,21 @@ function onRoute() {
 }
 window.addEventListener('hashchange', onRoute);
 
+/* Launch screen (in index.html): stays up until the first real screen is ready, at least briefly so it doesn't flash, and never more than 8s. */
+const splashStart = Date.now();
+function splashReady() {
+  if (['error', 'off'].includes(S.netState)) return true;           // no connection: show the message
+  if (S.auth === 'out' || S.auth === 'verify') return true;         // login screens
+  if (S.auth === 'in') return !!S.api && (S.profileIn && (S.gamesIn || !S.myHandle)); // home with your games
+  return false;
+}
+function hideSplash(force) {
+  const el = document.getElementById('splash');
+  if (!el || el.classList.contains('gone') || !(force || splashReady())) return;
+  setTimeout(() => { el.classList.add('gone'); setTimeout(() => el.remove(), 400); }, Math.max(0, 600 - (Date.now() - splashStart)));
+}
+setTimeout(() => hideSplash(true), 8000);
+
 /** The page never scrolls; screens scroll inside #app, so "back to top" means that. */
 function toTop() { app.scrollTop = 0; const gl = app.querySelector('.glist'); if (gl) gl.scrollTop = 0; }
 // Block pinch-zoom (iOS ignores user-scalable=no in some cases).
@@ -198,6 +213,7 @@ function render() {
 
   document.body.classList.toggle('playing', !!app.querySelector('.table'));
   document.body.classList.toggle('home', !!gl2);
+  hideSplash();
   document.body.classList.toggle('tabs', tabs);
   resolveNames();
 }
@@ -1035,12 +1051,13 @@ async function startOnline() {
   const api = S.api = S.fb.backend(); S.me = api.me;
   const prof = await api.myProfile().catch(() => ({}));
   S.myName = prof.name || ''; S.myHandle = prof.username || '';
+  S.profileIn = true;
   if (S.myName) { S.names[S.me] = S.myName; S.form.name = S.myName; }
 
   const slow = setTimeout(() => { if (S.netState === 'loading') { S.netState = 'slow'; render(); } }, 10000);
   api.watchMyGames((which, m, fromCache) => {
     if (!fromCache) { clearTimeout(slow); S.netState = 'ok'; }
-    S[which] = m; mergeGames(); render();
+    S.gamesIn = true; S[which] = m; mergeGames(); render();
   }, err => { console.error(err); clearTimeout(slow); S.netState = 'error'; render(); });
   api.watchTours(m => { S.tours = m; render(); }, () => {});
   if (S.route.view === 'tour') subscribeTour(S.route.id);
