@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=6';
-import { connect } from './backend.js?v=6';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=7';
+import { connect } from './backend.js?v=7';
 
-const VERSION = '1.0.6';
+const VERSION = '1.0.7';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 const S = {
   fb: null, auth: 'loading', authMode: 'login', api: null, me: null, myName: '', myHandle: '', netState: 'loading',
@@ -12,7 +12,7 @@ const S = {
   drafts: {}, active: {}, sortBy: 'suit', revealed: new Set(),
   practice: null, route: { view: 'home' }, tsub: null, xsub: null, tname: '',
   form: { name: '', handle: '', opp: '', deals: '5', email: '', pw: '' }, editing: null,
-  msgs: {}, csub: null, chatOpen: false, handles: {},
+  msgs: {}, csub: null, chatOpen: false, handles: {}, menu: false,
   // New game: who you picked ('bot' or a player id), the goal, search, and which pop-up is open ('game' | 'goal').
   ng: { pick: null, deals: 5, target: 0, searching: false, found: null, modal: null },
 };
@@ -131,6 +131,7 @@ const ICON = {
   home: svg('<path fill="currentColor" d="M12 3 3 10.5V21h6.5v-6h5v6H21V10.5z"/>', 26),
   plus: svg('<rect x="3" y="4" width="11" height="15" rx="2" fill="currentColor" opacity=".55"/><rect x="7" y="2" width="11" height="15" rx="2" fill="currentColor"/><path d="M18 15v6M15 18h6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>', 26),
   trophy: svg('<path fill="currentColor" d="M7 3h10v2h3v3a4 4 0 0 1-4 4h-.3A5 5 0 0 1 13 14.9V18h3v3H8v-3h3v-3.1A5 5 0 0 1 8.3 12H8a4 4 0 0 1-4-4V5h3zm0 4H6v1a2 2 0 0 0 1 1.7zm10 0v2.7A2 2 0 0 0 18 8V7z"/>', 26),
+  more: svg('<circle cx="5" cy="12" r="2.4" fill="currentColor"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/><circle cx="19" cy="12" r="2.4" fill="currentColor"/>', 26),
   search: svg('<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="3"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>', 28),
   flag: svg('<path fill="currentColor" d="M5 3h2v18H5zM8 4h11l-2.5 4L19 12H8z"/>', 26),
   cards: svg('<rect x="2.5" y="5" width="10" height="14" rx="2" transform="rotate(-14 7.5 12)" fill="currentColor" opacity=".5"/><rect x="11.5" y="5" width="10" height="14" rx="2" transform="rotate(14 16.5 12)" fill="currentColor" opacity=".5"/><rect x="7" y="3" width="10" height="15" rx="2" fill="currentColor"/><path d="M12 7.2c1.6 1.6 3 2.6 3 3.9a1.6 1.6 0 0 1-2.6 1.2l.5 1.9h-1.8l.5-1.9A1.6 1.6 0 0 1 9 11.1c0-1.3 1.4-2.3 3-3.9z" fill="#0b2a3d"/>', 30),
@@ -151,7 +152,7 @@ function parseRoute() {
 function go(hash) { if (location.hash === '#' + hash || (!hash && !location.hash)) onRoute(); else location.hash = hash; }
 function onRoute() {
   S.route = parseRoute();
-  S.editing = null; S.ng.modal = null;
+  S.editing = null; S.ng.modal = null; S.menu = false;
   if (S.tsub && !(S.route.view === 'tour' && S.route.id === S.tsub.id)) { S.tsub.off(); S.tsub = null; }
   if (S.route.view === 'tour' && !S.tsub) subscribeTour(S.route.id);
   if (S.route.view === 'practice' && !S.practice) startPractice();
@@ -206,7 +207,8 @@ function tabBar(v) {
 function myTurnState(g) {
   const seat = g.p1 === S.me ? 'p1' : g.p2 === S.me ? 'p2' : null;
   if (!g.p2) return { label: 'Waiting', cls: 'wait' };
-  if (matchTotals(g).done) return { label: 'Final', cls: 'done' };
+  const MT = matchTotals(g);
+  if (MT.done) return { label: MT.resigned ? 'Resigned' : 'Final', cls: 'done' };
   const P = (g.picks || {})['d' + g.deal] || {};
   if (seat && !P[seat]) return { label: 'Your turn', cls: 'turn' };
   if (seat && P[seat] && !P[seat === 'p1' ? 'p2' : 'p1']) return { label: 'Their turn', cls: 'wait' };
@@ -487,23 +489,33 @@ function renderGame(g) {
   const myId = seat ? g[seat] : g.p1, opId = seat ? themId : g.p2;
   const placed = seat && !result ? new Set(draft.filter(Boolean)) : new Set();
   const full = placed.size === 10;
-  const editing = seat && !locked && !result;
+  const over = !!T.resigned;
+  const editing = seat && !locked && !result && !over;
+  // Who won, in words
+  const verdict = !T.done ? '' : T.resigned
+    ? (seat ? (T.resigned === seat ? `You resigned · ${want(themId)} wins` : `${want(themId)} resigned · You win!`) : `${want(g[T.resigned])} resigned · ${want(g[T.winner])} wins`)
+    : T.winner === 'draw' ? 'Match drawn'
+    : seat ? (T.winner === seat ? 'You win the match' : `${want(themId)} wins the match`) : `${want(g[T.winner])} wins`;
 
   // Top bar: back, match title, sort/clear while placing cards
   const head = `
   <div class="tbar">
     <button class="pillbtn" data-act="go" data-to="" aria-label="Back to home">${ICON.back}</button>
     <div class="ttl"><div class="vs">${esc(seat ? want(themId) : want(g.p1) + ' vs ' + want(g.p2))}</div><div class="sub">${g.tid ? esc(g.tname || 'Tournament') + ' · ' : ''}${dealLabel(g, k)}${g.local ? ' · practice' : ''}</div></div>
-    <div class="tools">${editing ? `<button class="txtbtn" data-act="sort">${S.sortBy === 'suit' ? 'Rank' : 'Suit'}</button><button class="txtbtn" data-act="clear" ${placed.size ? '' : 'disabled'}>Clear</button>` : ''}</div>
-  </div>`;
+    <div class="tools">${seat && !T.done ? `<button class="iconbtn more" data-act="menu" aria-label="Game options" aria-expanded="${S.menu}">${ICON.more}</button>` : ''}</div>
+  </div>
+  ${S.menu && seat && !T.done ? `<div class="gmenu" role="menu">
+    ${editing ? `<button role="menuitem" data-act="sort">Sort by ${S.sortBy === 'suit' ? 'rank' : 'suit'}</button><button role="menuitem" data-act="clear" ${placed.size ? '' : 'disabled'}>Clear my boards</button>` : ''}
+    <button role="menuitem" class="danger" data-act="resign">Resign</button>
+  </div>` : ''}`;
 
   // Opponent: avatar, name, total, status, cards face down
-  const opStatus = result ? `${fmt(result[opSeat])} this deal` : P[opSeat] ? 'Locked in' : 'Thinking…';
+  const opStatus = T.resigned === opSeat ? 'Resigned' : over ? 'Wins' : result ? `${fmt(result[opSeat])} this deal` : P[opSeat] ? 'Locked in' : 'Thinking…';
   const oppZone = `
   <div class="player">
     ${avatar(opId)}
     <div class="pinfo"><div class="nm">${esc(want(opId))}</div><div class="pts"><span class="num">${fmt(opTot)}</span> · <span class="${P[opSeat] && !result ? 'ok' : ''}">${opStatus}</span></div></div>
-    ${result ? '' : `<div class="fan" aria-label="Opponent's cards, face down">${backs(10)}</div>`}
+    ${result || over ? '' : `<div class="fan" aria-label="Opponent's cards, face down">${backs(10)}</div>`}
   </div>`;
 
   // Five boards. While playing: board, then your pair. At reveal: their pair, board, your pair.
@@ -539,21 +551,22 @@ function renderGame(g) {
   })();
 
   let hint = '', goBtn = '', bottom = '';
+  const doneBtn = g.local ? '<button class="round go" data-act="practice-new" aria-label="Play another practice match">AGAIN</button>' : '<button class="round go" data-act="go" data-to="" aria-label="Back to home">DONE</button>';
   if (result) {
     const mp = result[mySeat], op = result[opSeat];
     const scoopMe = result.scoop === mySeat, scoopThem = result.scoop && !scoopMe;
     hint = `${fmt(mp)} this deal`;
-    let verdict = '';
-    if (T.done) verdict = myTot > opTot ? (seat ? 'You win the match' : `${want(g.p1)} wins`) : myTot < opTot ? (seat ? `${want(themId)} wins the match` : `${want(g.p2)} wins`) : 'Match drawn';
     const hist = T.hist.length > 1 ? `<div class="sub num">${T.hist.map((h, i) => `D${i + 1} ${fmt(h[mySeat])}–${fmt(h[opSeat])}${h.scoop ? '*' : ''}`).join(' · ')}</div>` : '';
     bottom = `<div class="summary">
       <div class="big num">${fmt(mp)} – ${fmt(op)}</div>
       ${scoopMe ? `<div class="scoop">${seat ? 'You' : 'P1'} scooped all five boards · +2</div>` : scoopThem ? `<div class="scoop">${seat ? 'They' : 'P2'} scooped all five boards · +2</div>` : ''}
       ${T.done ? `<div class="verdict">${esc(verdict)}</div>` : ''}${hist}
     </div>`;
-    goBtn = T.done
-      ? (g.local ? '<button class="round go" data-act="practice-new" aria-label="Play another practice match">AGAIN</button>' : '<button class="round go" data-act="go" data-to="" aria-label="Back to home">DONE</button>')
-      : seat ? `<button class="round go" data-act="next" aria-label="Deal ${k + 1}">NEXT</button>` : '';
+    goBtn = T.done ? doneBtn : seat ? `<button class="round go" data-act="next" aria-label="Deal ${k + 1}">NEXT</button>` : '';
+  } else if (over) {
+    hint = T.resigned === mySeat ? 'Resigned' : 'Wins';
+    bottom = `<div class="summary"><div class="verdict">${esc(verdict)}</div>${T.hist.length ? `<div class="sub num">Final score ${fmt(myTot)} – ${fmt(opTot)}</div>` : ''}</div>`;
+    goBtn = doneBtn;
   } else if (seat) {
     bottom = `<div class="hand">${sortHand(hand).map(c => cardHTML(c, placed.has(c) ? 'used' : '', placed.has(c) || locked ? 'aria-disabled="true"' : `role="button" tabindex="0" data-act="place" data-card="${c}"`)).join('')}</div>`;
     if (locked) { hint = `Waiting for ${esc(want(themId))}…`; goBtn = '<button class="round go done" disabled aria-label="Locked in">✓</button>'; }
@@ -589,7 +602,7 @@ function standings(t) {
     [['p1', 'p2'], ['p2', 'p1']].forEach(([a, b]) => {
       const r = rows[g[a]]; if (!r) return;
       r.pts += T[a]; r.ag += T[b];
-      if (T.done) { r.pl++; if (T[a] > T[b]) r.w++; else if (T[a] < T[b]) r.l++; else r.d++; }
+      if (T.done) { r.pl++; if (T.winner === a) r.w++; else if (T.winner === b) r.l++; else r.d++; }
     });
   });
   const rank = Object.values(rows).sort((x, y) => (y.w + y.d / 2) - (x.w + x.d / 2) || (y.pts - y.ag) - (x.pts - x.ag) || y.pts - x.pts);
@@ -760,7 +773,19 @@ async function act(a, el, e) {
     case 'open': return go('g-' + el.dataset.id);
     case 'opentour': return go('t-' + el.dataset.id);
     case 'chat': return openChat();
-    case 'sort': S.sortBy = S.sortBy === 'suit' ? 'rank' : 'suit'; return render();
+    case 'sort': S.sortBy = S.sortBy === 'suit' ? 'rank' : 'suit'; S.menu = false; return render();
+    case 'menu': S.menu = !S.menu; return render();
+    case 'resign': {
+      S.menu = false;
+      const seat = g && seatOf(g);
+      if (!seat || matchTotals(g).done) return render();
+      const them = g.local ? 'The bot' : want(g[seat === 'p1' ? 'p2' : 'p1']);
+      if (!confirm(`Resign this match? ${them} will win.`)) return render();
+      if (g.local) { g.resigned = seat; fx.lose(); return render(); }
+      try { await S.api.resign(g.id, seat); fx.lose(); }
+      catch (err) { toast(errMsg(err, "Couldn't resign. Try again.")); render(); }
+      return;
+    }
     case 'pref': prefs[el.dataset.k] = !prefs[el.dataset.k]; savePrefs(); if (el.dataset.k === 'sound') tone([660], 0.05); if (el.dataset.k === 'vibrate') buzz(15); return render();
     case 'editname': S.editing = 'name'; S.form.name = S.myName; render(); document.getElementById('pname')?.focus(); return;
     case 'canceledit': S.editing = null; return render();
@@ -799,7 +824,7 @@ async function act(a, el, e) {
     const dkey = g.id + ':' + g.deal, draft = S.drafts[dkey];
     if (!draft) return;
     if (a === 'board') { if (e.target.closest('[data-act=unplace]')) return; S.active[dkey] = +el.dataset.b; return render(); }
-    if (a === 'clear') { S.drafts[dkey] = Array(10).fill(null); S.active[dkey] = 0; fx.unplace(); return render(); }
+    if (a === 'clear') { S.drafts[dkey] = Array(10).fill(null); S.active[dkey] = 0; S.menu = false; fx.unplace(); return render(); }
     if (a === 'unplace') { e.stopPropagation(); const s = +el.dataset.slot; draft[s] = null; S.active[dkey] = Math.floor(s / 2); fx.unplace(); return render(); }
     // place: fill the active board, or the next board with room
     const c = el.dataset.card;

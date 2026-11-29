@@ -44,7 +44,12 @@ service cloud.firestore {
       allow update: if signedIn() && (
         // Players in the match: may only touch picks, deal number, status and the latest chat message.
         (uid() in [resource.data.p1, resource.data.p2]
-          && changed().hasOnly(['picks', 'deal', 'status', 'lastMsg', 'updatedAt']))
+          && changed().hasOnly(['picks', 'deal', 'status', 'lastMsg', 'resigned', 'updatedAt'])
+          // You can only resign for yourself, and only once.
+          && (!('resigned' in changed())
+              || (resource.data.get('resigned', null) == null
+                  && ((request.resource.data.resigned == 'p1' && uid() == resource.data.p1)
+                      || (request.resource.data.resigned == 'p2' && uid() == resource.data.p2)))))
         // Anyone else: may only take the empty seat for themselves.
         || (resource.data.p2 == null && request.resource.data.p2 == uid()
           && changed().hasOnly(['p2', 'status', 'updatedAt']))

@@ -142,7 +142,11 @@ export function matchTotals(g) {
   const n = hist.length;
   const byHands = g.deals > 0 && n >= g.deals;
   const byPoints = g.target > 0 && Math.max(p1, p2) >= g.target && p1 !== p2;
-  return { p1, p2, hist, done: n > 0 && (byHands || byPoints) };
+  // A player can resign at any time (g.resigned = 'p1' or 'p2'); the other player wins.
+  const resigned = g.resigned || null;
+  const done = !!resigned || (n > 0 && (byHands || byPoints));
+  const winner = resigned ? (resigned === 'p1' ? 'p2' : 'p1') : done ? (p1 > p2 ? 'p1' : p2 > p1 ? 'p2' : 'draw') : null;
+  return { p1, p2, hist, done, winner, resigned };
 }
 
 export const fmt = n => (Math.round(n * 2) / 2).toString().replace('.5', '½');
