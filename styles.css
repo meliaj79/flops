@@ -58,7 +58,7 @@ label.field{display:grid;gap:6px;font-size:13px;color:var(--muted)}
 
 /* full-width navy bars */
 .topbar,.listhead,.settings,.rows,.profile{margin-inline:calc(-1 * max(18px, env(safe-area-inset-left, 0px)))}
-.topbar{display:grid;grid-template-columns:64px 1fr 64px;align-items:center;gap:8px;padding:12px 18px;background:var(--navy);position:sticky;top:0;z-index:10}
+.topbar{display:grid;grid-template-columns:64px 1fr 64px;align-items:center;gap:8px;padding:calc(12px + env(safe-area-inset-top, 0px)) 18px 12px;background:var(--navy);position:sticky;top:0;z-index:10}
 .topbar h1{font-size:20px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .topbar .tr{justify-self:end}
 .iconbtn{background:none;border:0;color:var(--accent);padding:6px;display:grid;place-items:center;border-radius:12px}
@@ -115,9 +115,9 @@ body.tabs .wrap{padding-bottom:calc(96px + env(safe-area-inset-bottom, 0px))}
 /* match table */
 body.playing{overflow:hidden;overscroll-behavior:none}
 body.playing .wrap{padding-block:0;padding-left:max(14px, env(safe-area-inset-left, 0px));padding-right:max(14px, env(safe-area-inset-right, 0px))}
-.table{display:flex;flex-direction:column;gap:12px;height:100vh;height:calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));padding-bottom:12px}
+.table{display:flex;flex-direction:column;gap:12px;height:100vh;height:calc(100dvh - env(safe-area-inset-bottom, 0px));padding-bottom:12px}
 
-.tbar{display:grid;grid-template-columns:72px 1fr 72px;align-items:center;gap:8px;flex:none;margin-inline:-14px;padding:10px 14px;background:var(--navy)}
+.tbar{display:grid;grid-template-columns:72px 1fr 72px;align-items:center;gap:8px;flex:none;margin-inline:-14px;padding:calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;background:var(--navy)}
 /* game top bar */
 .ttl{text-align:center;min-width:0;line-height:1.2}
 .ttl .vs{font-weight:900;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -198,7 +198,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .rules{display:grid;gap:10px;font-size:15px;max-width:62ch}
 .rules p{margin:0}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom, 0px));background:var(--card);color:var(--navy);padding:10px 18px;border-radius:99px;font-weight:800;font-size:14px;z-index:50;max-width:calc(100vw - 32px);box-shadow:0 6px 20px rgba(0,30,50,.35)}
-.playing .toast{bottom:auto;top:calc(64px + env(safe-area-inset-top, 0px))}
+.playing .toast{bottom:auto;top:calc(70px + env(safe-area-inset-top, 0px))}
 @media (prefers-reduced-motion: no-preference){
   .card,.round{transition:opacity .15s, transform .12s, box-shadow .15s}
   .card:active,.round:active{transform:scale(.95)}
@@ -278,7 +278,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 /* game options menu */
 .tbar{position:relative}
 .iconbtn.more{color:var(--ink);justify-self:end}
-.gmenu{position:absolute;right:10px;top:58px;z-index:25;min-width:200px;display:grid;background:var(--navy);border-radius:14px;padding:6px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.gmenu{position:absolute;right:10px;top:calc(58px + env(safe-area-inset-top, 0px));z-index:25;min-width:200px;display:grid;background:var(--navy);border-radius:14px;padding:6px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
 .gmenu button{background:none;border:0;text-align:left;padding:12px 14px;border-radius:10px;font-weight:800;color:var(--ink)}
 .gmenu button:disabled{opacity:.4}
 .gmenu button.danger{color:#ff9db1}
