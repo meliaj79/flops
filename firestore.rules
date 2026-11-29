@@ -7,13 +7,27 @@ service cloud.firestore {
     function uid() { return request.auth.uid; }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
 
-    // Display names: anyone signed in can read; you can only write your own.
+    // Profiles: anyone signed in can read; you can only write your own.
+    // A username on your profile must be one you've claimed in /usernames.
     match /players/{pid} {
       allow read: if signedIn();
-      allow write: if signedIn() && uid() == pid
+      allow create, update: if signedIn() && uid() == pid
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
-        && request.resource.data.name.size() <= 24;
+        && request.resource.data.name.size() <= 24
+        && (!('username' in request.resource.data)
+            || getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == uid());
+      allow delete: if signedIn() && uid() == pid;
+    }
+
+    // Usernames: first come, first served. Lowercase letters, numbers and _, 3 to 15 long.
+    match /usernames/{handle} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && handle.matches('^[a-z0-9_]{3,15}$')
+        && request.resource.data.keys().hasOnly(['uid', 'at'])
+        && request.resource.data.uid == uid();
+      allow delete: if signedIn() && resource.data.uid == uid();
     }
 
     match /games/{gid} {
@@ -27,9 +41,9 @@ service cloud.firestore {
       );
 
       allow update: if signedIn() && (
-        // Players in the match: may only touch picks, deal number and status.
+        // Players in the match: may only touch picks, deal number, status and the latest chat message.
         (uid() in [resource.data.p1, resource.data.p2]
-          && changed().hasOnly(['picks', 'deal', 'status', 'updatedAt']))
+          && changed().hasOnly(['picks', 'deal', 'status', 'lastMsg', 'updatedAt']))
         // Anyone else: may only take the empty seat for themselves.
         || (resource.data.p2 == null && request.resource.data.p2 == uid()
           && changed().hasOnly(['p2', 'status', 'updatedAt']))

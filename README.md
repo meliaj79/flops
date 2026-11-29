@@ -42,22 +42,24 @@ Practice mode works straight away. Online play needs step 2.
 5. **Web app config:** Project settings (gear icon) → *Your apps* → click the **</>** (Web) icon, register an app, and copy the `firebaseConfig` values into `firebase-config.js`. Commit and push.
 6. **Allow your domain:** Authentication → Settings → **Authorized domains** → add `<your-username>.github.io`.
 
-Open the site, choose a name, and send the link to your friends.
+Open the site, choose a name and @username, and tell your friends your username.
 
 > The Firebase config values are not secret. They only identify your project, and `firestore.rules` controls who can read and write.
 
 ## Playing
 
-- **Open a table** creates a match (1, 3, 5 or 9 deals). Friends see it under *Open tables* and tap **Join**.
-- On your turn: tap a board, then tap two cards from your hand. Tap a placed card to take it back. **Lock in** when all five boards are set.
-- The match screen fits on one phone screen: your opponent's cards face down at the top, the five boards in the middle, your 10 cards in a row at the bottom.
-- **Chat:** in an online match, tap the speech bubble to message your opponent. A red badge shows unread messages.
-- **Tournaments:** name one and create it. Players tap **Join**, and the host taps **Start**. Every player gets one match against every other player. Standings rank by match wins (draw = ½), then board-point difference.
+- **First open:** pick your name and a unique **@username**. Usernames are first come, first served and can't be changed.
+- **Home** lists your games: whose turn it is, the latest chat message, your score lead (green) or deficit (red), and when it was last played. Your turn comes first.
+- **New game:** type a friend's @username to start a match with them straight away, or create an **invite link** to send to someone. Or practise against the bot.
+- **At the table:** tap a board, then tap two cards from your hand. Tap a placed card to take it back. Tap **SET** when all five boards are filled.
+- **Chat:** in an online match, tap the green speech bubble to message your opponent.
+- **Tourneys:** create a tournament; players tap **Join**, and the host taps **Start**. Every player gets one match against every other player. Standings rank by match wins (draw = ½), then board-point difference.
+- **Settings** (gear icon): vibration (Android), sound effects, four-color deck, change your name, how to play, delete account.
 - On a phone, use *Add to Home Screen* so Flops opens like an app.
 
 ## Good to know
 
-- **Updating from an older version?** Paste `firestore.rules` into Firebase again and **Publish**, or chat messages won't send.
+- **Updating from an older version?** Paste `firestore.rules` into Firebase again and **Publish** whenever it changes, or usernames and chat won't work.
 
 - **Identity is per device.** Anonymous sign-in remembers you in that browser. If you clear site data or switch phones, you appear as a new player.
 - **Hidden cards are trust-based.** Both phones compute the deal from a shared seed stored with the match, and the app only shows you your own hand. Someone with developer tools could work out the other hand, so this suits friendly games, not real-money play.

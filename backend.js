@@ -9,10 +9,10 @@ export async function connect() {
   const auth = fb.auth();
   const db = fb.firestore();
   const cred = await auth.signInAnonymously();
-  return makeBackend(db, cred.user.uid);
+  return makeBackend(db, auth, cred.user.uid);
 }
 
-function makeBackend(db, me) {
+function makeBackend(db, auth, me) {
   const toMap = s => { const m = {}; s.docs.forEach(d => (m[d.id] = d.data())); return m; };
   const now = () => Date.now();
   const nameCache = {};
@@ -20,29 +20,62 @@ function makeBackend(db, me) {
   return {
     me,
 
-    /* ---- player names ---- */
-    async myName() {
+    /* ---- profile: display name + unique @username ---- */
+    async myProfile() {
       const s = await db.doc('players/' + me).get();
-      return s.exists ? s.data().name || '' : '';
+      return s.exists ? s.data() : {};
+    },
+    /** Claim a username and save your name in one go. Resolves 'ok' or 'taken'. */
+    claimHandle(handle, name) {
+      const ref = db.doc('usernames/' + handle);
+      return db.runTransaction(async tx => {
+        const s = await tx.get(ref);
+        if (s.exists && s.data().uid !== me) return 'taken';
+        if (!s.exists) tx.set(ref, { uid: me, at: now() });
+        tx.set(db.doc('players/' + me), { name, username: handle, updatedAt: now() });
+        nameCache[me] = name;
+        return 'ok';
+      });
     },
     async setName(name) {
-      await db.doc('players/' + me).set({ name, updatedAt: now() });
+      await db.doc('players/' + me).set({ name, updatedAt: now() }, { merge: true });
       nameCache[me] = name;
     },
+    /** Username → player id, or null. */
+    async lookupHandle(handle) {
+      const s = await db.doc('usernames/' + handle).get();
+      return s.exists ? s.data().uid : null;
+    },
+    /** Map of id → { name, username } for other players. */
     async profiles(ids) {
       const out = {};
       await Promise.all(ids.map(async id => {
-        if (id in nameCache) { out[id] = nameCache[id]; return; }
-        try { const s = await db.doc('players/' + id).get(); out[id] = nameCache[id] = s.exists ? s.data().name || '' : ''; }
-        catch { out[id] = ''; }
+        if (id in nameCache) { out[id] = { name: nameCache[id] }; return; }
+        try { const s = await db.doc('players/' + id).get(); const d = s.exists ? s.data() : {}; nameCache[id] = d.name || ''; out[id] = d; }
+        catch { out[id] = {}; }
       }));
       return out;
     },
+    /** Remove your username and profile, then the sign-in itself. */
+    async deleteAccount(handle) {
+      const batch = db.batch();
+      if (handle) batch.delete(db.doc('usernames/' + handle));
+      batch.delete(db.doc('players/' + me));
+      await batch.commit();
+      try { await auth.currentUser.delete(); } catch (e) { console.warn(e); }
+    },
 
     /* ---- live lists ---- */
-    watchGames(next, error) {
-      return db.collection('games').orderBy('createdAt', 'desc').limit(300)
-        .onSnapshot(s => next(toMap(s), s.metadata.fromCache), error);
+    /** Your games: two queries (you as p1, you as p2). next(which, map, fromCache). */
+    watchMyGames(next, error) {
+      const q = seat => db.collection('games').where(seat, '==', me).limit(200)
+        .onSnapshot(s => next(seat === 'p1' ? 'g1' : 'g2', toMap(s), s.metadata.fromCache), error);
+      const offs = [q('p1'), q('p2')];
+      return () => offs.forEach(f => f());
+    },
+    /** One match by id (for invite links). next(game or null). */
+    watchGame(gid, next, error) {
+      return db.doc('games/' + gid).onSnapshot(s => next(s.exists ? s.data() : null), error);
     },
     watchTours(next, error) {
       return db.collection('tournaments').orderBy('createdAt', 'desc').limit(40)
@@ -83,8 +116,12 @@ function makeBackend(db, me) {
       return db.collection(`games/${gid}/messages`).orderBy('at').limitToLast(100)
         .onSnapshot(s => next(s.docs.map(d => d.data())), error);
     },
+    /** Post a message and keep the latest one on the match, for the home screen. */
     sendMessage(gid, text) {
-      return db.collection(`games/${gid}/messages`).add({ uid: me, text, at: now() });
+      const at = now(), batch = db.batch();
+      batch.set(db.collection(`games/${gid}/messages`).doc(), { uid: me, text, at });
+      batch.update(db.doc('games/' + gid), { lastMsg: { uid: me, text, at }, updatedAt: at });
+      return batch.commit();
     },
 
     /* ---- tournaments ---- */
