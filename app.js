@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=5';
-import { connect } from './backend.js?v=5';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=6';
+import { connect } from './backend.js?v=6';
 
-const VERSION = '1.0.5';
+const VERSION = '1.0.6';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 const S = {
   fb: null, auth: 'loading', authMode: 'login', api: null, me: null, myName: '', myHandle: '', netState: 'loading',
@@ -12,8 +12,23 @@ const S = {
   drafts: {}, active: {}, sortBy: 'suit', revealed: new Set(),
   practice: null, route: { view: 'home' }, tsub: null, xsub: null, tname: '',
   form: { name: '', handle: '', opp: '', deals: '5', email: '', pw: '' }, editing: null,
-  msgs: {}, csub: null, chatOpen: false,
+  msgs: {}, csub: null, chatOpen: false, handles: {},
+  // New game: who you picked ('bot' or a player id), the goal, search, and which pop-up is open ('game' | 'goal').
+  ng: { pick: null, deals: 5, target: 0, searching: false, found: null, modal: null },
 };
+// Set-a-goal slider stops. 0 means no limit.
+const HANDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 0];
+const POINTS = [0, 5, 10, 15, 20, 25, 30, 40, 50, 75, 100];
+function goalText(deals, target) {
+  if (!deals && !target) return 'No limit';
+  if (!target) return deals + ' hand' + (deals > 1 ? 's' : '');
+  if (!deals) return 'First to ' + target;
+  return deals + ' hands · ' + target + ' pts';
+}
+/** "Deal 3 of 5", "Deal 3 · first to 20", "Deal 3". */
+function dealLabel(g, k) {
+  return 'Deal ' + k + (g.deals ? ' of ' + g.deals : '') + (g.target ? ' · first to ' + g.target : '');
+}
 const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const online = () => !!(S.api && S.myHandle);
@@ -72,7 +87,7 @@ async function resolveNames() {
   if (!miss.length || !S.api) return;
   miss.forEach(i => S.pending.add(i));
   const ps = await S.api.profiles(miss).catch(() => ({}));
-  miss.forEach(i => (S.names[i] = (ps[i] && ps[i].name) || ''));
+  miss.forEach(i => { S.names[i] = (ps[i] && ps[i].name) || ''; if (ps[i] && ps[i].username) S.handles[i] = ps[i].username; });
   render();
 }
 const AV_COLORS = ['#e86fa0', '#f29c38', '#7a6ff0', '#e8505b', '#2bb3d9', '#8bc34a', '#d465d9'];
@@ -116,6 +131,10 @@ const ICON = {
   home: svg('<path fill="currentColor" d="M12 3 3 10.5V21h6.5v-6h5v6H21V10.5z"/>', 26),
   plus: svg('<rect x="3" y="4" width="11" height="15" rx="2" fill="currentColor" opacity=".55"/><rect x="7" y="2" width="11" height="15" rx="2" fill="currentColor"/><path d="M18 15v6M15 18h6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>', 26),
   trophy: svg('<path fill="currentColor" d="M7 3h10v2h3v3a4 4 0 0 1-4 4h-.3A5 5 0 0 1 13 14.9V18h3v3H8v-3h3v-3.1A5 5 0 0 1 8.3 12H8a4 4 0 0 1-4-4V5h3zm0 4H6v1a2 2 0 0 0 1 1.7zm10 0v2.7A2 2 0 0 0 18 8V7z"/>', 26),
+  search: svg('<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="3"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>', 28),
+  flag: svg('<path fill="currentColor" d="M5 3h2v18H5zM8 4h11l-2.5 4L19 12H8z"/>', 26),
+  cards: svg('<rect x="2.5" y="5" width="10" height="14" rx="2" transform="rotate(-14 7.5 12)" fill="currentColor" opacity=".5"/><rect x="11.5" y="5" width="10" height="14" rx="2" transform="rotate(14 16.5 12)" fill="currentColor" opacity=".5"/><rect x="7" y="3" width="10" height="15" rx="2" fill="currentColor"/><path d="M12 7.2c1.6 1.6 3 2.6 3 3.9a1.6 1.6 0 0 1-2.6 1.2l.5 1.9h-1.8l.5-1.9A1.6 1.6 0 0 1 9 11.1c0-1.3 1.4-2.3 3-3.9z" fill="#0b2a3d"/>', 30),
+  caret: svg('<path fill="currentColor" d="M6 9h12l-6 7z"/>', 18),
   share: svg('<path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>', 22),
 };
 
@@ -132,7 +151,7 @@ function parseRoute() {
 function go(hash) { if (location.hash === '#' + hash || (!hash && !location.hash)) onRoute(); else location.hash = hash; }
 function onRoute() {
   S.route = parseRoute();
-  S.editing = null;
+  S.editing = null; S.ng.modal = null;
   if (S.tsub && !(S.route.view === 'tour' && S.route.id === S.tsub.id)) { S.tsub.off(); S.tsub = null; }
   if (S.route.view === 'tour' && !S.tsub) subscribeTour(S.route.id);
   if (S.route.view === 'practice' && !S.practice) startPractice();
@@ -230,13 +249,14 @@ function renderHome() {
   const profile = `<section class="profile">
     ${avatar(S.me || 'you', 'xl')}
     <div class="handle">${S.myHandle ? '@' + esc(S.myHandle) : 'Practice mode'}</div>
-    <button class="btn go big" data-act="go" data-to="new">NEW GAME</button>
+    <button class="btn go big" data-act="newgame">NEW GAME</button>
   </section>`;
   const empty = S.netState === 'loading' && S.api ? 'Loading your games…' : online() ? 'No games yet. Tap New game to play a friend.' : 'Play the practice bot from New game.';
   return `${head}${profile}${notice() ? `<div class="pad">${notice()}</div>` : ''}
     <div class="listhead">Games (${live.length})</div>
     <div class="rows">${live.length ? live.map(gameRow).join('') : `<div class="pad"><div class="empty">${empty}</div></div>`}</div>
-    ${finished.length ? `<div class="listhead">Finished</div><div class="rows">${finished.map(gameRow).join('')}</div>` : ''}`;
+    ${finished.length ? `<div class="listhead">Finished</div><div class="rows">${finished.map(gameRow).join('')}</div>` : ''}
+    ${renderModal()}`;
 }
 /* ---------------- account: log in, sign up, verify email ---------------- */
 function renderAuth() {
@@ -293,29 +313,75 @@ function renderSetup() {
 }
 
 /* ---------------- new game ---------------- */
+function radio(on) { return `<span class="radio ${on ? 'on' : ''}" aria-hidden="true"></span>`; }
+function playerRow(id, name, sub) {
+  const on = S.ng.pick === id;
+  return `<button class="grow-row pick" data-act="pick" data-id="${esc(id)}" role="radio" aria-checked="${on}">
+    ${id === 'bot' ? `<span class="av lg" style="background:#f2c230" aria-hidden="true">${ICON.cards}</span>` : avatar(id, 'lg')}
+    <div class="gi"><div class="t n">${esc(name)}</div><div class="s h">${esc(sub)}</div></div>${radio(on)}</button>`;
+}
 function renderNew() {
   const on = online();
-  return `${topBar('New game')}
-  <div class="pad stack">
-    ${notice()}
-    <label class="field" for="deals">Match length
-      <select id="deals"><option value="1">1 deal</option><option value="3">3 deals</option><option value="5">5 deals</option><option value="9">9 deals</option></select>
-    </label>
-    ${on ? `
-    <section class="panel">
-      <div class="eyebrow">Play a friend</div>
-      <form class="stack-sm" data-form="challenge">
-        <span class="at"><span>@</span><input type="text" id="opp" maxlength="15" placeholder="their username" aria-label="Friend's username" autocapitalize="none" autocorrect="off" spellcheck="false"></span>
-        <button class="btn go wide" type="submit">Start game</button>
-      </form>
-      <div class="small muted">Don't know their username? Send an invite link instead.</div>
-      <button class="btn ghost wide" data-act="invite">Create an invite link</button>
-    </section>` : ''}
-    <section class="panel">
-      <div class="eyebrow">On your own</div>
-      <button class="btn ghost wide" data-act="practice">Practice vs bot</button>
-    </section>
-  </div>`;
+  const canCreate = !!S.ng.pick && (S.ng.pick === 'bot' || on);
+  const head = topBar('New Game',
+    on ? `<button class="iconbtn" data-act="search" aria-label="Find a player by username" aria-expanded="${S.ng.searching}">${ICON.search}</button>` : '',
+    `<button class="createbtn" data-act="create" ${canCreate ? '' : 'disabled'}>Create</button>`);
+
+  // Everyone you've played, most recent first
+  const seen = new Set(), recent = [];
+  Object.values(S.games).filter(g => g.p2 && (g.p1 === S.me || g.p2 === S.me))
+    .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0))
+    .forEach(g => { const o = g.p1 === S.me ? g.p2 : g.p1; if (o && !seen.has(o)) { seen.add(o); recent.push(o); } });
+  const handleOf = id => (S.handles[id] ? '@' + S.handles[id] : '');
+
+  return `${head}
+  <div class="tiles">
+    <button class="tile" data-act="modal" data-m="game"><span class="ti">${ICON.cards}</span><span class="tl">Flops<br><small>(2 players)</small></span><span class="caret">${ICON.caret}</span></button>
+    <button class="tile" data-act="modal" data-m="goal"><span class="ti">${ICON.flag}</span><span class="tl big">${esc(goalText(S.ng.deals, S.ng.target))}</span><span class="caret">${ICON.caret}</span></button>
+  </div>
+  ${notice() ? `<div class="pad">${notice()}</div>` : ''}
+  ${on && S.ng.searching ? `<form class="searchbar" data-form="challenge"><span class="at"><span>@</span><input type="text" id="opp" maxlength="15" placeholder="username" aria-label="Username to find" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search"></span><button class="btn sm" type="submit">Find</button></form>` : ''}
+  ${S.ng.found && !seen.has(S.ng.found) ? `<div class="listhead">Search result</div><div class="rows">${playerRow(S.ng.found, want(S.ng.found), handleOf(S.ng.found))}</div>` : ''}
+  ${on ? `<div class="listhead">Recently Played</div><div class="rows">${recent.length ? recent.slice(0, 10).map(id => playerRow(id, want(id), handleOf(id))).join('') : `<div class="pad"><div class="empty">No one yet. Tap 🔍 to find a friend by @username, or invite them with a link below.</div></div>`}</div>` : ''}
+  <div class="listhead">Suggested Players</div>
+  <div class="rows">${playerRow('bot', 'House bot (Practice)', 'Plays on your phone, no account needed')}</div>
+  ${on ? `<div class="listhead">Invite a Friend</div><div class="rows"><button class="grow-row" data-act="invite"><span class="av lg" style="background:rgba(255,255,255,.2)" aria-hidden="true">${ICON.share}</span><div class="gi"><div class="t n">Invite with a link</div><div class="s h">Send a link by text or WhatsApp</div></div></button></div>` : ''}
+  ${renderModal()}`;
+}
+/** Pop-ups for the new game flow: choose the game type, or set the goal. */
+function renderModal() {
+  const m = S.ng.modal;
+  if (m === 'game') return `<div class="modal" data-act="modal" data-m="">
+    <div class="mcard" role="dialog" aria-label="Select game">
+      <div class="mhead"><button class="iconbtn" data-act="modal" data-m="" aria-label="Close">${ICON.x}</button><h2>Select Game</h2><span></span></div>
+      <div class="shead">Basic</div>
+      <button class="grow-row sel"><span class="av lg" style="background:var(--go)" aria-hidden="true">${ICON.cards}</span><div class="gi"><div class="t n">Flops</div><div class="s h">Heads up · 10 cards · 5 boards</div></div></button>
+      <div class="shead">Coming later</div>
+      <div class="pad mpad"><div class="small muted">More ways to play will appear here.</div></div>
+      <div class="mfoot"><button class="btn go wide big" data-act="gamecontinue">CONTINUE ›</button></div>
+    </div></div>`;
+  if (m === 'goal') {
+    const hi = Math.max(0, HANDS.indexOf(S.ng.deals)), pi = Math.max(0, POINTS.indexOf(S.ng.target));
+    return `<div class="modal" data-act="goalok">
+    <div class="goal" role="dialog" aria-label="Set a goal">
+      <button class="gclose" data-act="goalok" aria-label="Close">${ICON.x}</button>
+      <h2>SET A GOAL</h2>
+      <p id="gtext">${goalSentence(S.ng.deals, S.ng.target)}</p>
+      <div class="gnums"><div class="gh"><b id="ghands">${S.ng.deals || '∞'}</b><span>Hands</span></div><div class="gp"><b id="gpoints">${S.ng.target || '∞'}</b><span>Points</span></div></div>
+      <div class="gsliders">
+        <input type="range" class="vrange h" id="rhands" min="0" max="${HANDS.length - 1}" value="${hi}" aria-label="Number of hands">
+        <input type="range" class="vrange p" id="rpoints" min="0" max="${POINTS.length - 1}" value="${pi}" aria-label="Points to win">
+      </div>
+      <button class="btn go okbtn" data-act="goalok">OK</button>
+    </div></div>`;
+  }
+  return '';
+}
+function goalSentence(deals, target) {
+  if (!deals && !target) return 'No limit. Play as many hands as you like.';
+  const h = deals ? `after <b class="ch">${deals} hand${deals > 1 ? 's' : ''}</b>` : '';
+  const p = target ? `when someone reaches <b class="cp">${target} points</b>` : '';
+  return 'A winner is determined ' + [h, p].filter(Boolean).join(' or ') + '.';
 }
 
 /* ---------------- tourneys ---------------- */
@@ -392,7 +458,7 @@ function renderGame(g) {
   if (!g.p2) {
     const host = g.p1 === S.me;
     return `${backBar()}<div class="pad stack"><div class="panel">
-      <div class="eyebrow">Invite · ${g.deals} deal${g.deals > 1 ? 's' : ''}</div>
+      <div class="eyebrow">Invite · ${esc(goalText(g.deals, g.target))}</div>
       <h2>${host ? 'Waiting for a friend' : esc(want(g.p1)) + ' wants a game'}</h2>
       ${host ? `<p class="muted" style="margin:0">Send this game's invite link to a friend. When they open it and tap Join, the game starts.</p>
         <button class="btn go wide" data-act="share" data-id="${esc(g.id)}">Share invite link</button>
@@ -427,7 +493,7 @@ function renderGame(g) {
   const head = `
   <div class="tbar">
     <button class="pillbtn" data-act="go" data-to="" aria-label="Back to home">${ICON.back}</button>
-    <div class="ttl"><div class="vs">${esc(seat ? want(themId) : want(g.p1) + ' vs ' + want(g.p2))}</div><div class="sub">${g.tid ? esc(g.tname || 'Tournament') + ' · ' : ''}Deal ${k} of ${g.deals}${g.local ? ' · practice' : ''}</div></div>
+    <div class="ttl"><div class="vs">${esc(seat ? want(themId) : want(g.p1) + ' vs ' + want(g.p2))}</div><div class="sub">${g.tid ? esc(g.tname || 'Tournament') + ' · ' : ''}${dealLabel(g, k)}${g.local ? ' · practice' : ''}</div></div>
     <div class="tools">${editing ? `<button class="txtbtn" data-act="sort">${S.sortBy === 'suit' ? 'Rank' : 'Suit'}</button><button class="txtbtn" data-act="clear" ${placed.size ? '' : 'disabled'}>Clear</button>` : ''}</div>
   </div>`;
 
@@ -560,8 +626,8 @@ function renderTour(t) {
 }
 
 /* ---------------- practice ---------------- */
-function startPractice(deals = 5) {
-  S.practice = { id: 'practice-' + randHex(4), local: true, p1: 'you', p2: 'bot', deals, deal: 1, seed: randHex(16), picks: {} };
+function startPractice(deals = 5, target = 0) {
+  S.practice = { id: 'practice-' + randHex(4), local: true, p1: 'you', p2: 'bot', deals, target, deal: 1, seed: randHex(16), picks: {} };
   botMove(S.practice);
 }
 function botMove(g) { const d = dealCards(g.seed, g.deal); g.picks['d' + g.deal] = { p2: botPicks(d.p2, d.boards) }; }
@@ -571,7 +637,12 @@ const currentGame = () => (S.route.view === 'practice' ? S.practice : S.games[S.
 const errMsg = (e, fallback) => (e && e.code === 'permission-denied' ? "You don't have permission to do that." : fallback);
 const inviteUrl = id => location.origin + location.pathname + '#g-' + id;
 
-app.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (el && !el.disabled) act(el.dataset.act, el, e); });
+app.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]');
+  if (!el || el.disabled) return;
+  if (el.classList.contains('modal') && e.target !== el) return; // a tap inside a pop-up doesn't close it
+  act(el.dataset.act, el, e);
+});
 app.addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button][data-act]')) { e.preventDefault(); act(e.target.dataset.act, e.target, e); }
 });
@@ -582,6 +653,12 @@ document.addEventListener('input', e => {
   if (id === 'phandle') S.form.handle = v;
   if (id === 'opp') S.form.opp = v;
   if (id === 'deals') S.form.deals = v;
+  if (id === 'rhands' || id === 'rpoints') {
+    if (id === 'rhands') S.ng.deals = HANDS[+v]; else S.ng.target = POINTS[+v];
+    document.getElementById('ghands').textContent = S.ng.deals || '∞';
+    document.getElementById('gpoints').textContent = S.ng.target || '∞';
+    document.getElementById('gtext').innerHTML = goalSentence(S.ng.deals, S.ng.target);
+  }
   if (id === 'email') S.form.email = v;
   if (id === 'pw') S.form.pw = v;
 });
@@ -639,17 +716,16 @@ app.addEventListener('submit', async e => {
   }
   if (form === 'challenge') {
     const handle = cleanHandle(S.form.opp);
-    if (!HANDLE_RE.test(handle)) return toast("Type your friend's @username.");
+    if (!HANDLE_RE.test(handle)) return toast('Type their @username: 3 to 15 letters, numbers or _.');
     if (handle === S.myHandle) return toast("That's you! Type a friend's username.");
     busy(true);
     try {
       const uid = await api.lookupHandle(handle);
-      if (!uid) { busy(false); return toast('No player called @' + handle + '.'); }
-      const id = newId('g'), now = Date.now();
-      await api.createGame({ id, p1: S.me, p2: uid, status: 'playing', deals: +S.form.deals || 5, deal: 1, seed: randHex(16), picks: {}, tid: null, createdAt: now, updatedAt: now });
-      S.form.opp = '';
-      go('g-' + id);
-    } catch (err) { busy(false); toast(errMsg(err, "Couldn't start the game. Try again.")); }
+      busy(false);
+      if (!uid) return toast('No player called @' + handle + '.');
+      S.handles[uid] = handle; S.ng.found = uid; S.ng.pick = uid;
+      want(uid); render();
+    } catch (err) { busy(false); toast(errMsg(err, "Couldn't search. Try again.")); }
   }
 });
 
@@ -659,8 +735,28 @@ async function act(a, el, e) {
   switch (a) {
     case 'go': return go(el.dataset.to || '');
     case 'back': return history.length > 1 ? history.back() : go('');
-    case 'practice': startPractice(+S.form.deals || 5); return go('practice');
-    case 'practice-new': startPractice(S.practice?.deals || 5); render(); return window.scrollTo(0, 0);
+    case 'practice': startPractice(S.ng.deals, S.ng.target); return go('practice');
+    case 'practice-new': startPractice(S.practice ? S.practice.deals : 5, S.practice ? S.practice.target : 0); render(); return window.scrollTo(0, 0);
+    case 'newgame': S.ng.modal = 'game'; return render();
+    case 'modal': S.ng.modal = el.dataset.m || null; return render();
+    case 'gamecontinue': S.ng.modal = null; return S.route.view === 'new' ? render() : go('new');
+    case 'goalok': S.ng.modal = null; return render();
+    case 'pick': S.ng.pick = S.ng.pick === el.dataset.id ? null : el.dataset.id; return render();
+    case 'search': S.ng.searching = !S.ng.searching; render(); if (S.ng.searching) document.getElementById('opp')?.focus(); return;
+    case 'create': {
+      const pick = S.ng.pick;
+      if (!pick) return;
+      if (pick === 'bot') { startPractice(S.ng.deals, S.ng.target); return go('practice'); }
+      if (!S.api) return;
+      el.disabled = true;
+      const id = newId('g'), now = Date.now();
+      try {
+        await S.api.createGame({ id, p1: S.me, p2: pick, status: 'playing', deals: S.ng.deals, target: S.ng.target, deal: 1, seed: randHex(16), picks: {}, tid: null, createdAt: now, updatedAt: now });
+        S.ng.pick = null; S.ng.found = null; S.ng.searching = false; S.form.opp = '';
+        go('g-' + id);
+      } catch (err) { toast(errMsg(err, "Couldn't start the game. Try again.")); el.disabled = false; }
+      return;
+    }
     case 'open': return go('g-' + el.dataset.id);
     case 'opentour': return go('t-' + el.dataset.id);
     case 'chat': return openChat();
@@ -731,7 +827,7 @@ async function act(a, el, e) {
   if (a === 'next') {
     if (!g) return;
     const k = g.deal;
-    if (!scoreDeal(g, k) || k >= g.deals) return;
+    if (!scoreDeal(g, k) || matchTotals(g).done) return;
     if (g.local) { g.deal = k + 1; botMove(g); render(); return window.scrollTo(0, 0); }
     el.disabled = true;
     try { await api.setDeal(g.id, k + 1); window.scrollTo(0, 0); }
@@ -744,7 +840,7 @@ async function act(a, el, e) {
     const id = newId('g'), now = Date.now();
     el.disabled = true;
     try {
-      await api.createGame({ id, p1: S.me, p2: null, status: 'waiting', deals: +S.form.deals || 5, deal: 1, seed: randHex(16), picks: {}, tid: null, createdAt: now, updatedAt: now });
+      await api.createGame({ id, p1: S.me, p2: null, status: 'waiting', deals: S.ng.deals, target: S.ng.target, deal: 1, seed: randHex(16), picks: {}, tid: null, createdAt: now, updatedAt: now });
       go('g-' + id);
     } catch (err) { toast(errMsg(err, "Couldn't create the invite. Try again.")); el.disabled = false; }
     return;

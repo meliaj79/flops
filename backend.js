@@ -1,6 +1,6 @@
 // Online play through Firebase: Firestore + email/password accounts with email verification.
 // connect() resolves null when Firebase isn't configured; the app then runs in practice-only mode.
-import { firebaseConfig } from './firebase-config.js?v=5';
+import { firebaseConfig } from './firebase-config.js?v=6';
 
 export async function connect() {
   const fb = window.firebase;

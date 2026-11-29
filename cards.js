@@ -137,7 +137,12 @@ export function matchTotals(g) {
     if (!s) break;
     p1 += s.p1; p2 += s.p2; hist.push(s);
   }
-  return { p1, p2, hist, done: hist.length >= g.deals };
+  // Match goal: g.deals hands (0 = no limit) and/or first to g.target points (0 or missing = no target).
+  // A tie at the finish line keeps the match going until someone is ahead.
+  const n = hist.length;
+  const byHands = g.deals > 0 && n >= g.deals;
+  const byPoints = g.target > 0 && Math.max(p1, p2) >= g.target && p1 !== p2;
+  return { p1, p2, hist, done: n > 0 && (byHands || byPoints) };
 }
 
 export const fmt = n => (Math.round(n * 2) / 2).toString().replace('.5', '½');
