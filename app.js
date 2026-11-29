@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=13';
-import { connect } from './backend.js?v=13';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=14';
+import { connect } from './backend.js?v=14';
 
-const VERSION = '1.0.13';
+const VERSION = '1.0.14';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 const S = {
   fb: null, auth: 'loading', authMode: 'login', api: null, me: null, myName: '', myHandle: '', netState: 'loading',
@@ -159,9 +159,15 @@ function onRoute() {
   if (applyUpdate()) return;
   syncGameSub();
   syncChat();
-  render(); window.scrollTo(0, 0);
+  render(); toTop();
 }
 window.addEventListener('hashchange', onRoute);
+
+/** The page never scrolls; screens scroll inside #app, so "back to top" means that. */
+function toTop() { app.scrollTop = 0; const gl = app.querySelector('.glist'); if (gl) gl.scrollTop = 0; }
+// Block pinch-zoom (iOS ignores user-scalable=no in some cases).
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 
 /* ---------------- render ---------------- */
 function render() {
@@ -183,12 +189,15 @@ function render() {
   // Keep focus and caret if a live update re-renders while someone is typing.
   const f = document.activeElement, fid = f && f.id && app.contains(f) ? f.id : null;
   const caret = fid && 'selectionStart' in f ? f.selectionStart : null;
+  const gl = app.querySelector('.glist'), glTop = gl ? gl.scrollTop : 0;
   app.innerHTML = html + (tabs ? tabBar(v) : '');
+  const gl2 = app.querySelector('.glist'); if (gl2 && glTop) gl2.scrollTop = glTop;
   const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
   setVal('tname', S.tname); setVal('pname', S.form.name); setVal('phandle', S.form.handle); setVal('opp', S.form.opp); setVal('deals', S.form.deals); setVal('email', S.form.email); setVal('pw', S.form.pw); setVal('pwdel', '');
   if (fid) { const el = document.getElementById(fid); if (el) { el.focus(); if (caret != null) try { el.setSelectionRange(caret, caret); } catch {} } }
 
   document.body.classList.toggle('playing', !!app.querySelector('.table'));
+  document.body.classList.toggle('home', !!gl2);
   document.body.classList.toggle('tabs', tabs);
   resolveNames();
 }
@@ -256,9 +265,11 @@ function renderHome() {
   </section>`;
   const empty = S.netState === 'loading' && S.api ? 'Loading your games…' : online() ? 'No games yet. Tap New game to play a friend.' : 'Play the practice bot from New game.';
   return `${head}${profile}${notice() ? `<div class="pad">${notice()}</div>` : ''}
-    <div class="listhead">Games (${live.length})</div>
-    <div class="rows">${live.length ? live.map(gameRow).join('') : `<div class="pad"><div class="empty">${empty}</div></div>`}</div>
-    ${finished.length ? `<div class="listhead">Finished</div><div class="rows">${finished.map(gameRow).join('')}</div>` : ''}
+    <div class="glist">
+      <div class="listhead">Games (${live.length})</div>
+      <div class="rows">${live.length ? live.map(gameRow).join('') : `<div class="pad"><div class="empty">${empty}</div></div>`}</div>
+      ${finished.length ? `<div class="listhead">Finished</div><div class="rows">${finished.map(gameRow).join('')}</div>` : ''}
+    </div>
     ${renderModal()}`;
 }
 /* ---------------- account: log in, sign up, verify email ---------------- */
@@ -753,7 +764,7 @@ async function act(a, el, e) {
     case 'go': return go(el.dataset.to || '');
     case 'back': return history.length > 1 ? history.back() : go('');
     case 'practice': startPractice(S.ng.deals, S.ng.target); return go('practice');
-    case 'practice-new': startPractice(S.practice ? S.practice.deals : 5, S.practice ? S.practice.target : 0); render(); return window.scrollTo(0, 0);
+    case 'practice-new': startPractice(S.practice ? S.practice.deals : 5, S.practice ? S.practice.target : 0); render(); return toTop();
     case 'newgame': S.ng.modal = 'game'; return render();
     case 'modal': S.ng.modal = el.dataset.m || null; return render();
     case 'gamecontinue': S.ng.modal = null; return S.route.view === 'new' ? render() : go('new');
@@ -857,9 +868,9 @@ async function act(a, el, e) {
     if (!g) return;
     const k = g.deal;
     if (!scoreDeal(g, k) || matchTotals(g).done) return;
-    if (g.local) { g.deal = k + 1; botMove(g); render(); return window.scrollTo(0, 0); }
+    if (g.local) { g.deal = k + 1; botMove(g); render(); return toTop(); }
     el.disabled = true;
-    try { await api.setDeal(g.id, k + 1); window.scrollTo(0, 0); }
+    try { await api.setDeal(g.id, k + 1); toTop(); }
     catch (err) { toast(errMsg(err, "Couldn't deal the next hand. Try again.")); el.disabled = false; }
     return;
   }
