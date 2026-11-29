@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=9';
-import { connect } from './backend.js?v=9';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=10';
+import { connect } from './backend.js?v=10';
 
-const VERSION = '1.0.9';
+const VERSION = '1.0.10';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 const S = {
   fb: null, auth: 'loading', authMode: 'login', api: null, me: null, myName: '', myHandle: '', netState: 'loading',
@@ -997,8 +997,10 @@ function syncGameSub() {
 
 async function boot() {
   applyPrefs();
+  // Always open on Home. Phones reopen the last address (e.g. #practice), so only
+  // match and tournament links (#g-…, #t-…), which are used for invites, are kept.
+  if (location.hash && !/^#[gt]-/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
   S.route = parseRoute();
-  if (S.route.view === 'practice') startPractice();
   try { S.form.name = localStorage.getItem('flops-name') || ''; } catch {}
   render();
 
