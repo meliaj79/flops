@@ -3,7 +3,8 @@ rules_version = '2';
 // Security rules for Flops. Paste into Firebase console → Firestore Database → Rules, then Publish.
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() { return request.auth != null; }
+    // Logged in with an email address that has been verified.
+    function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
     function uid() { return request.auth.uid; }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
 

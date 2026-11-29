@@ -6,12 +6,12 @@ import { connect } from './backend.js';
 const VERSION = '1.0';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 const S = {
-  api: null, me: null, myName: '', myHandle: '', netState: 'loading',
+  fb: null, auth: 'loading', authMode: 'login', api: null, me: null, myName: '', myHandle: '', netState: 'loading',
   g1: {}, g2: {}, gx: {}, games: {}, tours: {}, entrants: {}, tgames: {},
   names: {}, pending: new Set(),
   drafts: {}, active: {}, sortBy: 'suit', revealed: new Set(),
   practice: null, route: { view: 'home' }, tsub: null, xsub: null, tname: '',
-  form: { name: '', handle: '', opp: '', deals: '5' }, editing: null,
+  form: { name: '', handle: '', opp: '', deals: '5', email: '', pw: '' }, editing: null,
   msgs: {}, csub: null, chatOpen: false,
 };
 const app = document.getElementById('app');
@@ -154,14 +154,17 @@ function render() {
   else if (v === 'practice') html = renderGame(S.practice);
   else if (v === 'game') html = S.games[S.route.id] ? renderGame(S.games[S.route.id]) : renderMissing('match');
   else if (v === 'tour') html = S.tours[S.route.id] ? renderTour(S.tours[S.route.id]) : renderMissing('tournament');
-  const tabs = TABS.includes(v) && !(S.api && !S.myHandle);
+  // Online but not logged in (or email not verified yet): show the account screens. Practice and rules stay open.
+  const gated = S.fb && S.auth !== 'in' && !['practice', 'rules'].includes(v);
+  if (gated) html = renderAuth();
+  const tabs = TABS.includes(v) && !gated && !(S.api && !S.myHandle);
 
   // Keep focus and caret if a live update re-renders while someone is typing.
   const f = document.activeElement, fid = f && f.id && app.contains(f) ? f.id : null;
   const caret = fid && 'selectionStart' in f ? f.selectionStart : null;
   app.innerHTML = html + (tabs ? tabBar(v) : '');
   const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
-  setVal('tname', S.tname); setVal('pname', S.form.name); setVal('phandle', S.form.handle); setVal('opp', S.form.opp); setVal('deals', S.form.deals);
+  setVal('tname', S.tname); setVal('pname', S.form.name); setVal('phandle', S.form.handle); setVal('opp', S.form.opp); setVal('deals', S.form.deals); setVal('email', S.form.email); setVal('pw', S.form.pw); setVal('pwdel', '');
   if (fid) { const el = document.getElementById(fid); if (el) { el.focus(); if (caret != null) try { el.setSelectionRange(caret, caret); } catch {} } }
 
   document.body.classList.toggle('playing', !!app.querySelector('.table'));
@@ -235,6 +238,48 @@ function renderHome() {
     <div class="rows">${live.length ? live.map(gameRow).join('') : `<div class="pad"><div class="empty">${empty}</div></div>`}</div>
     ${finished.length ? `<div class="listhead">Finished</div><div class="rows">${finished.map(gameRow).join('')}</div>` : ''}`;
 }
+/* ---------------- account: log in, sign up, verify email ---------------- */
+function renderAuth() {
+  if (S.auth === 'loading') return `${topBar('Flops')}<div class="pad"><div class="empty">Loading…</div></div>`;
+  if (S.auth === 'verify') return `${topBar('Check your email')}
+  <section class="pad stack">
+    <div><h2>Verify your email</h2><p class="muted">We sent a link to <b>${esc(S.fb.email())}</b>. Tap the link in that email, then come back here. Check your spam folder if you can't see it.</p></div>
+    <button class="btn go wide" data-act="checkverify">I've verified my email</button>
+    <button class="btn ghost wide" data-act="resend">Send the email again</button>
+    <button class="linkbtn" data-act="logout">Use a different email</button>
+  </section>`;
+  const signup = S.authMode === 'signup';
+  return `${topBar('Flops')}
+  <section class="pad stack">
+    <div><h2>${signup ? 'Create your account' : 'Welcome back'}</h2><p class="muted">${signup ? "Sign up with your email. We'll send a link to check it's yours." : 'Log in to play your friends.'}</p></div>
+    <div class="seg" role="tablist">
+      <button role="tab" aria-selected="${!signup}" data-act="authmode" data-m="login">Log in</button>
+      <button role="tab" aria-selected="${signup}" data-act="authmode" data-m="signup">Create account</button>
+    </div>
+    <form class="stack-sm" data-form="${signup ? 'signup' : 'login'}">
+      <label class="field">Email<input type="email" id="email" autocomplete="email" autocapitalize="none" spellcheck="false" required></label>
+      <label class="field">Password<input type="password" id="pw" autocomplete="${signup ? 'new-password' : 'current-password'}" minlength="${signup ? 8 : 1}" required></label>
+      ${signup ? '<div class="small muted">At least 8 characters.</div>' : ''}
+      <button class="btn go wide" type="submit">${signup ? 'Create account' : 'Log in'}</button>
+    </form>
+    ${signup ? '' : '<button class="linkbtn" data-act="forgot">Forgot your password?</button>'}
+    <button class="btn ghost wide" data-act="practice">Practice without an account</button>
+  </section>`;
+}
+const AUTH_ERRORS = {
+  'auth/invalid-email': "That email address doesn't look right.",
+  'auth/email-already-in-use': 'There is already an account with that email. Log in instead.',
+  'auth/weak-password': 'Use a longer password (at least 8 characters).',
+  'auth/invalid-credential': 'Wrong email or password.',
+  'auth/invalid-login-credentials': 'Wrong email or password.',
+  'auth/wrong-password': 'Wrong email or password.',
+  'auth/user-not-found': 'Wrong email or password.',
+  'auth/too-many-requests': 'Too many tries. Wait a few minutes and try again.',
+  'auth/network-request-failed': 'No connection. Check your internet and try again.',
+  'auth/operation-not-allowed': 'Email sign-in is switched off in Firebase (Authentication → Sign-in method).',
+};
+const authErr = (e, fallback) => AUTH_ERRORS[e && e.code] || fallback;
+
 function renderSetup() {
   return `<section class="pad stack">
     <div><h2>Welcome to Flops</h2><p class="muted">Pick a name and a unique @username. Friends type your username to start a game with you.</p></div>
@@ -303,7 +348,7 @@ function renderSettings() {
     : `<button class="srow link" data-act="editname"><span class="grow">Name</span><span class="muted">${esc(S.myName)}</span>${ICON.chev}</button>`;
   return `${topBar('Settings', close)}
   <div class="settings">
-    ${acct ? `<div class="shead">Account</div>${nameRow}<div class="srow"><span class="grow">Username</span><span class="muted">@${esc(S.myHandle)}</span></div>` : ''}
+    ${acct ? `<div class="shead">Account</div>${nameRow}<div class="srow"><span class="grow">Username</span><span class="muted">@${esc(S.myHandle)}</span></div><div class="srow"><span class="grow">Email</span><span class="muted ellip">${esc(S.fb.email())}</span></div>` : ''}
     <div class="shead">Options</div>
     ${tog('vibrate', 'Vibration', navigator.vibrate ? '' : "This browser can't vibrate")}
     ${tog('sound', 'Sound effects')}
@@ -313,7 +358,10 @@ function renderSettings() {
     <div class="srow"><div class="grow"><div>Fair dealing</div><div class="small muted">Every deal is shuffled from a random seed created when the match starts. No real money is involved and nothing can be cashed out.</div></div></div>
     <div class="shead">Other</div>
     <div class="srow"><span class="grow">Version ${VERSION}</span></div>
-    ${acct ? `<button class="srow link danger" data-act="delacct"><span class="grow">Delete account</span>${ICON.chev}</button>` : ''}
+    ${S.fb && S.auth === 'in' ? `<button class="srow link" data-act="logout"><span class="grow">Log out</span>${ICON.chev}</button>` : ''}
+    ${acct ? (S.editing === 'delete'
+      ? `<form class="srow col" data-form="delacct"><div class="small">Deleting removes your name, @${esc(S.myHandle)} and your login for good. Games you played stay in your opponents' lists. Type your password to confirm.</div><input type="password" id="pwdel" autocomplete="current-password" aria-label="Password" required><span class="row"><button class="btn sm danger" type="submit">Delete my account</button><button class="btn ghost sm" type="button" data-act="canceledit">Cancel</button></span></form>`
+      : `<button class="srow link danger" data-act="delacct"><span class="grow">Delete account</span>${ICON.chev}</button>`) : ''}
   </div>`;
 }
 
@@ -534,6 +582,8 @@ document.addEventListener('input', e => {
   if (id === 'phandle') S.form.handle = v;
   if (id === 'opp') S.form.opp = v;
   if (id === 'deals') S.form.deals = v;
+  if (id === 'email') S.form.email = v;
+  if (id === 'pw') S.form.pw = v;
 });
 const cleanHandle = s => s.trim().replace(/^@/, '').toLowerCase();
 
@@ -542,8 +592,28 @@ app.addEventListener('submit', async e => {
   if (!form) return;
   e.preventDefault();
   const api = S.api, btn = e.target.querySelector('[type=submit]');
-  if (!api) return;
   const busy = on => { if (btn) btn.disabled = on; };
+
+  if ((form === 'login' || form === 'signup') && S.fb) {
+    const email = S.form.email.trim(), pw = S.form.pw;
+    busy(true);
+    try {
+      if (form === 'signup') await S.fb.signUp(email, pw); else await S.fb.signIn(email, pw);
+      S.form.pw = ''; // onUser takes it from here
+    } catch (err) { busy(false); toast(authErr(err, form === 'signup' ? "Couldn't create the account. Try again." : "Couldn't log in. Try again.")); }
+    return;
+  }
+  if (form === 'delacct' && api) {
+    const pw = document.getElementById('pwdel')?.value || '';
+    busy(true);
+    try {
+      await api.deleteAccount(S.myHandle, pw);
+      try { Object.keys(localStorage).filter(k => k.startsWith('flops-')).forEach(k => localStorage.removeItem(k)); } catch {}
+      location.hash = ''; location.reload();
+    } catch (err) { busy(false); toast(authErr(err, "Couldn't delete your account. Try again.")); }
+    return;
+  }
+  if (!api) return;
 
   if (form === 'setup') {
     const name = S.form.name.trim().slice(0, 24), handle = cleanHandle(S.form.handle);
@@ -598,6 +668,26 @@ async function act(a, el, e) {
     case 'pref': prefs[el.dataset.k] = !prefs[el.dataset.k]; savePrefs(); if (el.dataset.k === 'sound') tone([660], 0.05); if (el.dataset.k === 'vibrate') buzz(15); return render();
     case 'editname': S.editing = 'name'; S.form.name = S.myName; render(); document.getElementById('pname')?.focus(); return;
     case 'canceledit': S.editing = null; return render();
+    case 'authmode': S.authMode = el.dataset.m; return render();
+    case 'forgot': {
+      const email = S.form.email.trim();
+      if (!email) { toast('Type your email above, then tap "Forgot your password?"'); document.getElementById('email')?.focus(); return; }
+      try { await S.fb.resetPassword(email); toast('If there is an account for ' + email + ", we've emailed a reset link."); }
+      catch (err) { toast(authErr(err, "Couldn't send the reset email. Try again.")); }
+      return;
+    }
+    case 'resend':
+      try { await S.fb.resendVerification(); toast('Sent. Check your inbox and spam folder.'); }
+      catch (err) { toast(authErr(err, "Couldn't send the email. Try again in a minute.")); }
+      return;
+    case 'checkverify':
+      el.disabled = true;
+      try { if (await S.fb.checkVerified()) return startOnline(); toast("Not verified yet. Tap the link in the email first."); }
+      catch (err) { toast(authErr(err, "Couldn't check. Try again.")); }
+      el.disabled = false; return;
+    case 'logout':
+      try { await S.fb.signOut(); } catch {}
+      location.hash = ''; location.reload(); return;
     case 'share': {
       const url = inviteUrl(el.dataset.id);
       try {
@@ -670,16 +760,7 @@ async function act(a, el, e) {
     return;
   }
   if (a === 'cancel') { try { await api.deleteGame(el.dataset.id); go(''); } catch (err) { toast(errMsg(err, "Couldn't cancel the game.")); } return; }
-  if (a === 'delacct') {
-    if (!confirm('Delete your account? Your name and @' + S.myHandle + ' are removed and this can\'t be undone. Games you played stay in your opponents\' lists.')) return;
-    el.disabled = true;
-    try {
-      await api.deleteAccount(S.myHandle);
-      try { Object.keys(localStorage).filter(k => k.startsWith('flops-')).forEach(k => localStorage.removeItem(k)); } catch {}
-      location.hash = ''; location.reload();
-    } catch (err) { toast(errMsg(err, "Couldn't delete your account. Try again.")); el.disabled = false; }
-    return;
-  }
+  if (a === 'delacct') { S.editing = 'delete'; render(); document.getElementById('pwdel')?.focus(); return; }
   if (a === 'newtour') {
     const name = S.tname.trim().slice(0, 40) || 'Flops tournament';
     const id = newId('t');
@@ -797,10 +878,23 @@ async function boot() {
   try { S.form.name = localStorage.getItem('flops-name') || ''; } catch {}
   render();
 
-  let api = null;
-  try { api = await connect(); } catch (err) { console.error(err); S.netState = 'error'; return render(); }
-  if (!api) { S.netState = 'off'; return render(); }
-  S.api = api; S.me = api.me;
+  let fb = null;
+  try { fb = await connect(); } catch (err) { console.error(err); S.netState = 'error'; return render(); }
+  if (!fb) { S.netState = 'off'; return render(); }
+  S.fb = fb;
+  fb.onUser(user => {
+    if (!user) { S.auth = 'out'; return render(); }
+    if (!user.emailVerified) { S.auth = 'verify'; return render(); }
+    startOnline();
+  });
+}
+let started = false;
+/** Logged in with a verified email: load the profile and start the live lists. */
+async function startOnline() {
+  if (started) return;
+  started = true;
+  S.auth = 'in';
+  const api = S.api = S.fb.backend(); S.me = api.me;
   const prof = await api.myProfile().catch(() => ({}));
   S.myName = prof.name || ''; S.myHandle = prof.username || '';
   if (S.myName) { S.names[S.me] = S.myName; S.form.name = S.myName; }

@@ -1,4 +1,4 @@
-// Online play through Firebase (Firestore + anonymous sign-in).
+// Online play through Firebase: Firestore + email/password accounts with email verification.
 // connect() resolves null when Firebase isn't configured; the app then runs in practice-only mode.
 import { firebaseConfig } from './firebase-config.js';
 
@@ -8,11 +8,32 @@ export async function connect() {
   fb.initializeApp(firebaseConfig);
   const auth = fb.auth();
   const db = fb.firestore();
-  const cred = await auth.signInAnonymously();
-  return makeBackend(db, auth, cred.user.uid);
+
+  return {
+    /** cb(user or null) whenever someone logs in or out. */
+    onUser: cb => auth.onAuthStateChanged(cb),
+    async signUp(email, password) {
+      const cred = await auth.createUserWithEmailAndPassword(email, password);
+      await cred.user.sendEmailVerification();
+    },
+    signIn: (email, password) => auth.signInWithEmailAndPassword(email, password),
+    resetPassword: email => auth.sendPasswordResetEmail(email),
+    resendVerification: () => auth.currentUser.sendEmailVerification(),
+    /** Re-check verification after the player taps the link in their email. Resolves true once verified. */
+    async checkVerified() {
+      await auth.currentUser.reload();
+      if (!auth.currentUser.emailVerified) return false;
+      await auth.currentUser.getIdToken(true); // refresh so the database sees the verified email
+      return true;
+    },
+    signOut: () => auth.signOut(),
+    email: () => (auth.currentUser && auth.currentUser.email) || '',
+    /** The game backend for the logged-in, verified player. */
+    backend: () => makeBackend(db, auth, auth.currentUser.uid, fb),
+  };
 }
 
-function makeBackend(db, auth, me) {
+function makeBackend(db, auth, me, fb) {
   const toMap = s => { const m = {}; s.docs.forEach(d => (m[d.id] = d.data())); return m; };
   const now = () => Date.now();
   const nameCache = {};
@@ -56,13 +77,15 @@ function makeBackend(db, auth, me) {
       }));
       return out;
     },
-    /** Remove your username and profile, then the sign-in itself. */
-    async deleteAccount(handle) {
+    /** Confirm the password, then remove your username, profile and the account itself. */
+    async deleteAccount(handle, password) {
+      const user = auth.currentUser;
+      await user.reauthenticateWithCredential(fb.auth.EmailAuthProvider.credential(user.email, password));
       const batch = db.batch();
       if (handle) batch.delete(db.doc('usernames/' + handle));
       batch.delete(db.doc('players/' + me));
       await batch.commit();
-      try { await auth.currentUser.delete(); } catch (e) { console.warn(e); }
+      await user.delete();
     },
 
     /* ---- live lists ---- */
