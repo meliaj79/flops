@@ -37,6 +37,19 @@ service cloud.firestore {
 
       // Close your own table before anyone joins.
       allow delete: if signedIn() && resource.data.p1 == uid() && resource.data.p2 == null;
+
+      // Match chat: anyone signed in can read; only the two players can post, as themselves.
+      match /messages/{mid} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['uid', 'text', 'at'])
+          && request.resource.data.uid == uid()
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 200
+          && uid() in [get(/databases/$(database)/documents/games/$(gid)).data.p1,
+                       get(/databases/$(database)/documents/games/$(gid)).data.p2];
+      }
     }
 
     match /tournaments/{tid} {

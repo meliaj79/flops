@@ -50,10 +50,14 @@ Open the site, choose a name, and send the link to your friends.
 
 - **Open a table** creates a match (1, 3, 5 or 9 deals). Friends see it under *Open tables* and tap **Join**.
 - On your turn: tap a board, then tap two cards from your hand. Tap a placed card to take it back. **Lock in** when all five boards are set.
+- The match screen fits on one phone screen: your opponent's cards face down at the top, the five boards in the middle, your 10 cards in a row at the bottom.
+- **Chat:** in an online match, tap the speech bubble to message your opponent. A red badge shows unread messages.
 - **Tournaments:** name one and create it. Players tap **Join**, and the host taps **Start**. Every player gets one match against every other player. Standings rank by match wins (draw = ½), then board-point difference.
 - On a phone, use *Add to Home Screen* so Flops opens like an app.
 
 ## Good to know
+
+- **Updating from an older version?** Paste `firestore.rules` into Firebase again and **Publish**, or chat messages won't send.
 
 - **Identity is per device.** Anonymous sign-in remembers you in that browser. If you clear site data or switch phones, you appear as a new player.
 - **Hidden cards are trust-based.** Both phones compute the deal from a shared seed stored with the match, and the app only shows you your own hand. Someone with developer tools could work out the other hand, so this suits friendly games, not real-money play.
