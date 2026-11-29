@@ -310,3 +310,11 @@ body.home .wrap > *{flex-shrink:0}
 body.home .wrap{padding-bottom:0}
 body.home .tabbar{position:relative;margin-inline:calc(-1 * max(18px, env(safe-area-inset-left, 0px)))}
 .glist .listhead{position:sticky;top:0;z-index:1}
+
+/* Drag a live game left to reveal Resign */
+.swipe{position:relative;overflow:hidden;background:#0aa3d6;border-bottom:1px solid rgba(4,30,48,.35)}
+.swipe .grow-row{position:relative;z-index:1;border-bottom:0;touch-action:pan-y;transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+.swipe.open .grow-row{transform:translateX(-96px)}
+.swipe.dragging .grow-row{transition:none}
+.sact{position:absolute;top:0;right:0;bottom:0;width:96px;display:grid;place-content:center;justify-items:center;gap:4px;border:0;background:var(--red);box-shadow:-48px 0 0 var(--red);color:#fff;font-weight:800;font-size:15px}
+.sact svg{width:26px;height:26px}
