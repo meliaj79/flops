@@ -1,11 +1,10 @@
-// Paste your Firebase web app config here (Firebase console → Project settings → Your apps → Web app).
+// Firebase web app config for the Flops project (Firebase console → Project settings → Your apps → flops-web).
 // These values are not secret: Firebase identifies your project with them, and firestore.rules protects the data.
-// Leave apiKey as "PASTE_YOUR_API_KEY" to run in practice-only mode.
 export const firebaseConfig = {
-  apiKey: "PASTE_YOUR_API_KEY",
-  authDomain: "your-project.firebaseapp.com",
-  projectId: "your-project",
-  storageBucket: "your-project.appspot.com",
-  messagingSenderId: "000000000000",
-  appId: "1:000000000000:web:0000000000000000",
+  apiKey: "AIzaSyDPnM8rx398J5ZXAHTHAB3vQI-u8gvDI2s",
+  authDomain: "flops-3a5e4.firebaseapp.com",
+  projectId: "flops-3a5e4",
+  storageBucket: "flops-3a5e4.firebasestorage.app",
+  messagingSenderId: "543873951819",
+  appId: "1:543873951819:web:7d14537a628896984bc5ce",
 };
