@@ -1,10 +1,11 @@
 // Online play through Firebase: Firestore + email/password accounts with email verification.
 // connect() resolves null when Firebase isn't configured; the app then runs in practice-only mode.
-import { firebaseConfig } from './firebase-config.js';
+import { firebaseConfig } from './firebase-config.js?v=5';
 
 export async function connect() {
   const fb = window.firebase;
-  if (!fb || !firebaseConfig || !firebaseConfig.apiKey || firebaseConfig.apiKey.startsWith('PASTE')) return null;
+  if (!firebaseConfig || !firebaseConfig.apiKey || firebaseConfig.apiKey.startsWith('PASTE')) return null;
+  if (!fb || !fb.auth || !fb.firestore) throw new Error("Firebase didn't load (offline, or blocked by a content blocker)");
   fb.initializeApp(firebaseConfig);
   const auth = fb.auth();
   const db = fb.firestore();
