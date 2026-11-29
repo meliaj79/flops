@@ -1,18 +1,22 @@
-// Flops UI: lobby, match table, tournaments, practice. Renders from state `S`; all online writes go through backend.js.
+// Flops UI: home, new game, tourneys, settings, match table, practice.
+// Renders from state `S`; all online writes go through backend.js.
 import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js';
 import { connect } from './backend.js';
 
+const VERSION = '1.0';
+const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 const S = {
-  api: null, me: null, myName: '', netState: 'loading',
-  games: {}, tours: {}, entrants: {}, tgames: {},
+  api: null, me: null, myName: '', myHandle: '', netState: 'loading',
+  g1: {}, g2: {}, gx: {}, games: {}, tours: {}, entrants: {}, tgames: {},
   names: {}, pending: new Set(),
-  drafts: {}, active: {}, sortBy: 'suit',
-  practice: null, route: { view: 'home' }, tsub: null, tname: '', nameDraft: '',
+  drafts: {}, active: {}, sortBy: 'suit', revealed: new Set(),
+  practice: null, route: { view: 'home' }, tsub: null, xsub: null, tname: '',
+  form: { name: '', handle: '', opp: '', deals: '5' }, editing: null,
   msgs: {}, csub: null, chatOpen: false,
 };
 const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const online = () => !!(S.api && S.myName);
+const online = () => !!(S.api && S.myHandle);
 
 function toast(msg) {
   const t = document.getElementById('toast');
@@ -20,11 +24,44 @@ function toast(msg) {
   clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 2800);
 }
 
-/* ---------------- names ---------------- */
+/* ---------------- settings: vibration, sound, four-color deck ---------------- */
+const prefs = Object.assign({ vibrate: true, sound: true, fourColor: false }, (() => {
+  try { return JSON.parse(localStorage.getItem('flops-prefs')) || {}; } catch { return {}; }
+})());
+function applyPrefs() { document.body.classList.toggle('four-color', !!prefs.fourColor); }
+function savePrefs() { try { localStorage.setItem('flops-prefs', JSON.stringify(prefs)); } catch {} applyPrefs(); }
+
+let actx;
+function tone(freqs, dur = 0.06, vol = 0.05) {
+  if (!prefs.sound) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const t0 = actx.currentTime;
+    freqs.forEach((f, i) => {
+      const o = actx.createOscillator(), g = actx.createGain(), st = t0 + i * dur;
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(vol, st + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + dur);
+      o.connect(g).connect(actx.destination); o.start(st); o.stop(st + dur + 0.02);
+    });
+  } catch {}
+}
+// navigator.vibrate works on Android browsers; iPhone gets haptics once wrapped as a store app.
+function buzz(p) { if (prefs.vibrate && navigator.vibrate) try { navigator.vibrate(p); } catch {} }
+const fx = {
+  place() { tone([660], 0.05); buzz(8); },
+  unplace() { tone([440], 0.05); buzz(8); },
+  lock() { tone([523, 784], 0.08); buzz([10, 40, 10]); },
+  win() { tone([523, 659, 784], 0.1); buzz(20); },
+  lose() { tone([392, 330], 0.12); buzz(20); },
+};
+
+/* ---------------- names and avatars ---------------- */
 function nameOf(id) {
   if (!id) return 'Open seat';
   if (id === 'bot') return 'House bot';
-  if (id === S.me || id === 'you') return 'You';
+  if (id === S.me || id === 'you') return S.myName || 'You';
   return S.names[id] || 'Player';
 }
 let wantIds = new Set();
@@ -35,8 +72,25 @@ async function resolveNames() {
   if (!miss.length || !S.api) return;
   miss.forEach(i => S.pending.add(i));
   const ps = await S.api.profiles(miss).catch(() => ({}));
-  miss.forEach(i => (S.names[i] = ps[i] || ''));
+  miss.forEach(i => (S.names[i] = (ps[i] && ps[i].name) || ''));
   render();
+}
+const AV_COLORS = ['#e86fa0', '#f29c38', '#7a6ff0', '#e8505b', '#2bb3d9', '#8bc34a', '#d465d9'];
+function avatar(id, cls = '') {
+  if (!id) return `<span class="av ${cls}" style="background:rgba(255,255,255,.2)" aria-hidden="true">+</span>`;
+  const mine = id === S.me || id === 'you';
+  let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const letter = (want(id) || '?').trim().charAt(0).toUpperCase() || '?';
+  return `<span class="av ${cls}" style="background:${mine ? '#16a88f' : AV_COLORS[h % AV_COLORS.length]}" aria-hidden="true">${esc(letter)}</span>`;
+}
+function ago(t) {
+  if (!t) return '';
+  const m = (Date.now() - t) / 60000;
+  if (m < 1) return 'now';
+  if (m < 60) return Math.floor(m) + 'm ago';
+  if (m < 1440) return Math.floor(m / 60) + 'h ago';
+  if (m < 10080) return Math.floor(m / 1440) + 'd ago';
+  return Math.floor(m / 10080) + 'w ago';
 }
 
 /* ---------------- cards ---------------- */
@@ -52,21 +106,37 @@ function sortHand(h) {
   return a;
 }
 
-/* ---------------- routing (#g-<id>, #t-<id>, #practice, #rules) ---------------- */
+/* ---------------- icons ---------------- */
+const svg = (d, w = 24) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" aria-hidden="true">${d}</svg>`;
+const ICON = {
+  gear: svg('<path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1L11 21h4l.4-2.9a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/>', 28),
+  x: svg('<path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>', 26),
+  back: svg('<path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>', 20),
+  chev: svg('<path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>', 18),
+  home: svg('<path fill="currentColor" d="M12 3 3 10.5V21h6.5v-6h5v6H21V10.5z"/>', 26),
+  plus: svg('<rect x="3" y="4" width="11" height="15" rx="2" fill="currentColor" opacity=".55"/><rect x="7" y="2" width="11" height="15" rx="2" fill="currentColor"/><path d="M18 15v6M15 18h6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>', 26),
+  trophy: svg('<path fill="currentColor" d="M7 3h10v2h3v3a4 4 0 0 1-4 4h-.3A5 5 0 0 1 13 14.9V18h3v3H8v-3h3v-3.1A5 5 0 0 1 8.3 12H8a4 4 0 0 1-4-4V5h3zm0 4H6v1a2 2 0 0 0 1 1.7zm10 0v2.7A2 2 0 0 0 18 8V7z"/>', 26),
+  share: svg('<path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>', 22),
+};
+
+/* ---------------- routing ---------------- */
+// #g-<id> match, #t-<id> tournament, plus #new, #tours, #settings, #practice, #rules
+const TABS = ['home', 'new', 'tours'];
 function parseRoute() {
   const h = location.hash.replace('#', '');
   if (h.startsWith('g-')) return { view: 'game', id: h.slice(2) };
   if (h.startsWith('t-')) return { view: 'tour', id: h.slice(2) };
-  if (h === 'practice') return { view: 'practice' };
-  if (h === 'rules') return { view: 'rules' };
+  if (['practice', 'rules', 'new', 'tours', 'settings'].includes(h)) return { view: h };
   return { view: 'home' };
 }
 function go(hash) { if (location.hash === '#' + hash || (!hash && !location.hash)) onRoute(); else location.hash = hash; }
 function onRoute() {
   S.route = parseRoute();
+  S.editing = null;
   if (S.tsub && !(S.route.view === 'tour' && S.route.id === S.tsub.id)) { S.tsub.off(); S.tsub = null; }
   if (S.route.view === 'tour' && !S.tsub) subscribeTour(S.route.id);
   if (S.route.view === 'practice' && !S.practice) startPractice();
+  syncGameSub();
   syncChat();
   render(); window.scrollTo(0, 0);
 }
@@ -77,106 +147,186 @@ function render() {
   const v = S.route.view;
   let html = '';
   if (v === 'home') html = renderHome();
+  else if (v === 'new') html = renderNew();
+  else if (v === 'tours') html = renderTours();
+  else if (v === 'settings') html = renderSettings();
   else if (v === 'rules') html = renderRules(true);
   else if (v === 'practice') html = renderGame(S.practice);
   else if (v === 'game') html = S.games[S.route.id] ? renderGame(S.games[S.route.id]) : renderMissing('match');
   else if (v === 'tour') html = S.tours[S.route.id] ? renderTour(S.tours[S.route.id]) : renderMissing('tournament');
-  app.innerHTML = html;
+  const tabs = TABS.includes(v) && !(S.api && !S.myHandle);
+
+  // Keep focus and caret if a live update re-renders while someone is typing.
+  const f = document.activeElement, fid = f && f.id && app.contains(f) ? f.id : null;
+  const caret = fid && 'selectionStart' in f ? f.selectionStart : null;
+  app.innerHTML = html + (tabs ? tabBar(v) : '');
+  const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
+  setVal('tname', S.tname); setVal('pname', S.form.name); setVal('phandle', S.form.handle); setVal('opp', S.form.opp); setVal('deals', S.form.deals);
+  if (fid) { const el = document.getElementById(fid); if (el) { el.focus(); if (caret != null) try { el.setSelectionRange(caret, caret); } catch {} } }
+
   document.body.classList.toggle('playing', !!app.querySelector('.table'));
-  const ti = document.getElementById('tname'); if (ti) ti.value = S.tname;
-  const ni = document.getElementById('pname'); if (ni) ni.value = S.nameDraft;
+  document.body.classList.toggle('tabs', tabs);
   resolveNames();
 }
+function topBar(title, left = '', right = '') {
+  return `<header class="topbar"><div class="tl">${left}</div><h1>${title}</h1><div class="tr">${right}</div></header>`;
+}
+const backBtn = () => `<button class="pillbtn" data-act="back" aria-label="Back">${ICON.back}</button>`;
+function backBar(title = '') { return topBar(title, backBtn()); }
 function renderMissing(what) {
   return `${backBar()}<div class="empty">${S.netState === 'loading' ? 'Loading the ' + what + '…' : 'This ' + what + ' was not found. It may have been cancelled.'}</div>`;
 }
-function backBar() { return `<div class="gbar"><button class="btn ghost sm" data-act="home">← Lobby</button><div class="grow"></div></div>`; }
+function tabBar(v) {
+  const t = (id, to, label, icon) => `<button class="tab ${v === id ? 'on' : ''}" data-act="go" data-to="${to}" ${v === id ? 'aria-current="page"' : ''}>${icon}<span>${label}</span></button>`;
+  return `<nav class="tabbar" aria-label="Main">${t('home', '', 'Home', ICON.home)}${t('new', 'new', 'New game', ICON.plus)}${t('tours', 'tours', 'Tourneys', ICON.trophy)}</nav>`;
+}
 
 function myTurnState(g) {
   const seat = g.p1 === S.me ? 'p1' : g.p2 === S.me ? 'p2' : null;
   if (!g.p2) return { label: 'Waiting', cls: 'wait' };
   if (matchTotals(g).done) return { label: 'Final', cls: 'done' };
   const P = (g.picks || {})['d' + g.deal] || {};
-  if (seat && !P[seat]) return { label: 'Your move', cls: 'turn' };
-  if (seat && P[seat] && !P[seat === 'p1' ? 'p2' : 'p1']) return { label: 'Locked in', cls: 'wait' };
+  if (seat && !P[seat]) return { label: 'Your turn', cls: 'turn' };
+  if (seat && P[seat] && !P[seat === 'p1' ? 'p2' : 'p1']) return { label: 'Their turn', cls: 'wait' };
   if (P.p1 && P.p2) return { label: seat ? 'Deal ready' : 'Revealed', cls: seat ? 'turn' : 'wait' };
   return { label: 'In play', cls: 'wait' };
 }
 
+/* ---------------- home ---------------- */
+function notice() {
+  if (S.netState === 'off') return `<div class="note">Online play isn't set up yet (add your Firebase config in <b>firebase-config.js</b>). Practice mode works.</div>`;
+  if (S.netState === 'error') return `<div class="note">Couldn't connect to the game server. Check your connection and reload. Practice mode still works.</div>`;
+  if (S.netState === 'slow') return `<div class="note">Can't reach the game server yet. Games may be out of date.</div>`;
+  return '';
+}
+function gameRow(g) {
+  const seat = g.p1 === S.me ? 'p1' : 'p2', oseat = seat === 'p1' ? 'p2' : 'p1';
+  const opp = g[oseat], T = matchTotals(g), st = myTurnState(g);
+  const diff = T[seat] - T[oseat];
+  const lm = g.lastMsg, unseen = lm && lm.uid !== S.me && lm.at > seenAt(g.id);
+  const sub = !g.p2 ? 'Waiting for a friend to join'
+    : st.cls === 'turn' ? `<span class="turn">${st.label}</span>`
+    : lm ? esc((lm.uid === S.me ? 'You: ' : '') + lm.text)
+    : st.label;
+  const tag = g.p2 ? `<span class="tag ${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}">${diff > 0 ? '+' : diff < 0 ? '−' : ''}${fmt(Math.abs(diff))}</span>` : '';
+  return `<button class="grow-row" data-act="open" data-id="${esc(g.id)}">
+    ${avatar(opp, 'lg')}
+    <div class="gi"><div class="t">${esc(opp ? want(opp) : 'Invite link')}</div><div class="s ${unseen ? 'unread' : ''}">${g.tid ? esc(g.tname || 'Tournament') + ' · ' : ''}${sub}</div></div>
+    <div class="gr">${tag}<div class="ago">${ago(g.updatedAt || g.createdAt)}</div></div>
+  </button>`;
+}
 function renderHome() {
-  const all = Object.values(S.games).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-  const mine = all.filter(g => g.p1 === S.me || g.p2 === S.me);
-  const live = mine.filter(g => !matchTotals(g).done);
-  const finished = mine.filter(g => g.p2 && matchTotals(g).done).slice(0, 8);
-  const open = all.filter(g => !g.p2 && g.p1 !== S.me && !g.tid);
-  const tours = Object.values(S.tours).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const gear = `<button class="iconbtn" data-act="go" data-to="settings" aria-label="Settings">${ICON.gear}</button>`;
+  if (S.api && !S.myHandle) return topBar('Flops') + renderSetup();
+  const head = topBar(esc(S.myName || 'Flops'), gear);
+  const mine = Object.values(S.games).filter(g => g.p1 === S.me || g.p2 === S.me);
+  const turnFirst = (a, b) => (myTurnState(b).cls === 'turn') - (myTurnState(a).cls === 'turn') || (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
+  const live = mine.filter(g => !matchTotals(g).done).sort(turnFirst);
+  const finished = mine.filter(g => g.p2 && matchTotals(g).done).sort(turnFirst).slice(0, 10);
+
+  const profile = `<section class="profile">
+    ${avatar(S.me || 'you', 'xl')}
+    <div class="handle">${S.myHandle ? '@' + esc(S.myHandle) : 'Practice mode'}</div>
+    <button class="btn go big" data-act="go" data-to="new">NEW GAME</button>
+  </section>`;
+  const empty = S.netState === 'loading' && S.api ? 'Loading your games…' : online() ? 'No games yet. Tap New game to play a friend.' : 'Play the practice bot from New game.';
+  return `${head}${profile}${notice() ? `<div class="pad">${notice()}</div>` : ''}
+    <div class="listhead">Games (${live.length})</div>
+    <div class="rows">${live.length ? live.map(gameRow).join('') : `<div class="pad"><div class="empty">${empty}</div></div>`}</div>
+    ${finished.length ? `<div class="listhead">Finished</div><div class="rows">${finished.map(gameRow).join('')}</div>` : ''}`;
+}
+function renderSetup() {
+  return `<section class="pad stack">
+    <div><h2>Welcome to Flops</h2><p class="muted">Pick a name and a unique @username. Friends type your username to start a game with you.</p></div>
+    <form class="stack-sm" data-form="setup">
+      <label class="field">Name<input type="text" id="pname" maxlength="24" placeholder="e.g. Jack" autocomplete="nickname"></label>
+      <label class="field">Username<span class="at"><span>@</span><input type="text" id="phandle" maxlength="15" placeholder="e.g. jack_m" autocapitalize="none" autocorrect="off" spellcheck="false"></span></label>
+      <div class="small muted">3 to 15 characters: lowercase letters, numbers or _. It can't be changed later.</div>
+      <button class="btn go wide" type="submit">Let's play</button>
+    </form>
+  </section>`;
+}
+
+/* ---------------- new game ---------------- */
+function renderNew() {
   const on = online();
-  const dis = on ? '' : 'disabled';
-
-  const gameItem = g => {
-    const st = myTurnState(g), opp = g.p1 === S.me ? g.p2 : g.p1, t = matchTotals(g);
-    const myS = g.p1 === S.me ? t.p1 : t.p2, opS = g.p1 === S.me ? t.p2 : t.p1;
-    return `<button class="item" data-act="open" data-id="${esc(g.id)}"><div class="grow"><div class="t">vs ${esc(want(opp))}</div><div class="small muted">${g.tid ? esc(g.tname || 'Tournament') + ' · ' : ''}Deal ${Math.min(g.deal, g.deals)} of ${g.deals}${g.p2 ? ` · <span class="num">${fmt(myS)}–${fmt(opS)}</span>` : ''}</div></div><span class="pill ${st.cls}">${st.label}</span></button>`;
-  };
-
-  let notice = '';
-  if (S.netState === 'off') notice = `<div class="note">Online play isn't set up yet (add your Firebase config in <b>firebase-config.js</b>). Practice mode works.</div>`;
-  else if (S.netState === 'error') notice = `<div class="note">Couldn't connect to the game server. Check your connection and reload. Practice mode still works.</div>`;
-  else if (S.netState === 'slow') notice = `<div class="note">Can't reach the game server yet. Lists may be out of date.</div>`;
-
-  const namePanel = S.api && !S.myName ? `
-    <section class="panel"><div class="eyebrow">Pick a table name</div>
-      <div class="small muted">Friends see this name in the lobby.</div>
-      <form class="namebox" data-form="name"><input type="text" id="pname" maxlength="24" placeholder="e.g. Jules" autocomplete="nickname"><button class="btn" type="submit">Save</button></form>
-    </section>` : '';
-
-  return `
-  <header class="brand"><div><div class="logo">Flops<span>.</span></div><div class="tag">10 cards · 5 boards · heads up</div></div><button class="linkbtn" data-act="rules">How to play</button></header>
-  <div class="stack">
-    ${notice}${namePanel}
+  return `${topBar('New game')}
+  <div class="pad stack">
+    ${notice()}
+    <label class="field" for="deals">Match length
+      <select id="deals"><option value="1">1 deal</option><option value="3">3 deals</option><option value="5">5 deals</option><option value="9">9 deals</option></select>
+    </label>
+    ${on ? `
     <section class="panel">
-      <label class="field" for="deals">Match length
-        <select id="deals"><option value="1">1 deal</option><option value="3">3 deals</option><option value="5" selected>5 deals</option><option value="9">9 deals</option></select>
+      <div class="eyebrow">Play a friend</div>
+      <form class="stack-sm" data-form="challenge">
+        <span class="at"><span>@</span><input type="text" id="opp" maxlength="15" placeholder="their username" aria-label="Friend's username" autocapitalize="none" autocorrect="off" spellcheck="false"></span>
+        <button class="btn go wide" type="submit">Start game</button>
+      </form>
+      <div class="small muted">Don't know their username? Send an invite link instead.</div>
+      <button class="btn ghost wide" data-act="invite">Create an invite link</button>
+    </section>` : ''}
+    <section class="panel">
+      <div class="eyebrow">On your own</div>
+      <button class="btn ghost wide" data-act="practice">Practice vs bot</button>
+    </section>
+  </div>`;
+}
+
+/* ---------------- tourneys ---------------- */
+function renderTours() {
+  const on = online();
+  const tours = Object.values(S.tours).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  return `${topBar('Tourneys')}
+  <div class="pad stack">
+    ${notice()}
+    <section class="panel">
+      <label class="field" for="tname">Tournament name<input type="text" id="tname" maxlength="40" placeholder="Friday Flops"></label>
+      <label class="field" for="deals">Deals per match
+        <select id="deals"><option value="1">1 deal</option><option value="3">3 deals</option><option value="5">5 deals</option><option value="9">9 deals</option></select>
       </label>
-      <div class="row">
-        <button class="btn grow" data-act="new" ${dis}>Open a table</button>
-        <button class="btn ghost grow" data-act="practice">Practice vs bot</button>
-      </div>
-      ${S.myName ? `<div class="small muted">Playing as <b>${esc(S.myName)}</b> · <button class="linkbtn small" data-act="rename">change</button></div>` : ''}
+      <button class="btn go" data-act="newtour" ${on ? '' : 'disabled'}>Create tournament</button>
+      <div class="small muted">Round robin: everyone plays everyone once.</div>
     </section>
-
-    <section class="stack" style="gap:10px"><div class="eyebrow">Your matches</div>
-      <div class="list">${live.length ? live.map(gameItem).join('') : `<div class="empty">${S.netState === 'loading' ? 'Loading tables…' : 'No matches yet. Open a table, then tell a friend to open Flops and join it.'}</div>`}</div>
-    </section>
-
-    <section class="stack" style="gap:10px"><div class="eyebrow">Open tables</div>
-      <div class="list">${open.length ? open.map(g => `<div class="item"><div class="grow"><div class="t">${esc(want(g.p1))}</div><div class="small muted">${g.deals} deal${g.deals > 1 ? 's' : ''}</div></div><button class="btn sm" data-act="join" data-id="${esc(g.id)}" ${dis}>Join</button></div>`).join('') : '<div class="empty">No one is waiting for an opponent right now.</div>'}</div>
-    </section>
-
-    <section class="stack" style="gap:10px"><div class="eyebrow">Tournaments</div>
-      <div class="panel" style="gap:10px">
-        <label class="field" for="tname">Tournament name<input type="text" id="tname" maxlength="40" placeholder="Friday Flops"></label>
-        <button class="btn ghost" data-act="newtour" ${dis}>Create tournament</button>
-        <div class="small muted">Round robin: everyone plays everyone once. Match length comes from the setting above.</div>
-      </div>
-      <div class="list">${tours.length ? tours.map(t => `<button class="item" data-act="opentour" data-id="${esc(t.id)}"><div class="grow"><div class="t">${esc(t.name)}</div><div class="small muted">Hosted by ${esc(want(t.host))} · ${t.deals} deals per match</div></div><span class="pill ${t.status === 'open' ? 'turn' : 'wait'}">${t.status === 'open' ? 'Sign-ups' : 'Running'}</span></button>`).join('') : '<div class="empty">No tournaments yet.</div>'}</div>
-    </section>
-
-    ${finished.length ? `<section class="stack" style="gap:10px"><div class="eyebrow">Finished</div><div class="list">${finished.map(gameItem).join('')}</div></section>` : ''}
   </div>
-  <div class="footer">Flops · five-board Omaha</div>`;
+  <div class="listhead">Tournaments (${tours.length})</div>
+  <div class="rows">${tours.length ? tours.map(t => `<button class="grow-row" data-act="opentour" data-id="${esc(t.id)}">${avatar(t.host, 'lg')}<div class="gi"><div class="t">${esc(t.name)}</div><div class="s">Hosted by ${esc(want(t.host))} · ${t.deals} deals per match</div></div><div class="gr"><span class="pill ${t.status === 'open' ? 'turn' : 'wait'}">${t.status === 'open' ? 'Sign-ups' : 'Running'}</span></div></button>`).join('') : '<div class="pad"><div class="empty">No tournaments yet.</div></div>'}</div>`;
+}
+
+/* ---------------- settings ---------------- */
+function renderSettings() {
+  const close = `<button class="iconbtn" data-act="go" data-to="" aria-label="Close settings">${ICON.x}</button>`;
+  const tog = (k, label, note = '') => `<div class="srow"><div class="grow"><div>${label}</div>${note ? `<div class="small muted">${note}</div>` : ''}</div><button class="switch" role="switch" aria-checked="${!!prefs[k]}" aria-label="${label}" data-act="pref" data-k="${k}"><span></span></button></div>`;
+  const acct = online();
+  const nameRow = S.editing === 'name'
+    ? `<form class="srow" data-form="rename"><input type="text" id="pname" maxlength="24" aria-label="Your name" autocomplete="nickname"><button class="btn sm" type="submit">Save</button><button class="btn ghost sm" type="button" data-act="canceledit">Cancel</button></form>`
+    : `<button class="srow link" data-act="editname"><span class="grow">Name</span><span class="muted">${esc(S.myName)}</span>${ICON.chev}</button>`;
+  return `${topBar('Settings', close)}
+  <div class="settings">
+    ${acct ? `<div class="shead">Account</div>${nameRow}<div class="srow"><span class="grow">Username</span><span class="muted">@${esc(S.myHandle)}</span></div>` : ''}
+    <div class="shead">Options</div>
+    ${tog('vibrate', 'Vibration', navigator.vibrate ? '' : "This browser can't vibrate")}
+    ${tog('sound', 'Sound effects')}
+    ${tog('fourColor', 'Four-color deck', 'Each suit gets its own colour')}
+    <div class="shead">Help</div>
+    <button class="srow link" data-act="go" data-to="rules"><span class="grow">How to play</span>${ICON.chev}</button>
+    <div class="srow"><div class="grow"><div>Fair dealing</div><div class="small muted">Every deal is shuffled from a random seed created when the match starts. No real money is involved and nothing can be cashed out.</div></div></div>
+    <div class="shead">Other</div>
+    <div class="srow"><span class="grow">Version ${VERSION}</span></div>
+    ${acct ? `<button class="srow link danger" data-act="delacct"><span class="grow">Delete account</span>${ICON.chev}</button>` : ''}
+  </div>`;
 }
 
 function renderRules(full) {
-  return `${full ? backBar() : ''}
-  <section class="panel rules">
-    <h2>How Flops works</h2>
+  return `${full ? backBar('How to play') : ''}
+  <section class="${full ? 'pad' : ''}"><div class="panel rules">
+    ${full ? '' : '<h2>How Flops works</h2>'}
     <p>Two players. Each gets <b>10 hole cards</b> that only they can see. Then <b>five boards</b> of five cards each are dealt face up from the same deck, no burns.</p>
     <p>Split your 10 cards into <b>five pairs</b>, one pair per board. Each card goes on exactly one board.</p>
     <p>Like Omaha, every board's hand uses <b>exactly two</b> of your cards and <b>exactly three</b> board cards.</p>
     <p>Each board you win is <b>1 point</b>. A tied board gives each player ½. Win all five and you <b>scoop</b>: +2 bonus, 7 points total.</p>
-    <p class="muted">To play: tap a board to select it, then tap two cards from your hand. Tap a placed card to take it back. Lock in when all five boards are set. Hands are revealed once both players lock in.</p>
-  </section>`;
+    <p class="muted">To play: tap a board to select it, then tap two cards from your hand. Tap a placed card to take it back. Tap SET when all five boards are filled. Hands are revealed once both players have set.</p>
+  </div></section>`;
 }
 
 /* ---------------- match table ---------------- */
@@ -192,13 +342,26 @@ function renderGame(g) {
   const themId = seat ? g[opp] : g.p2;
 
   if (!g.p2) {
-    return `${backBar()}<div class="stack"><div class="panel"><div class="eyebrow">Table open · ${g.deals} deal${g.deals > 1 ? 's' : ''}</div><h2>Waiting for an opponent</h2><p class="muted" style="margin:0">Tell a friend to open Flops on their phone. Your table shows up under <b>Open tables</b> for them to join.</p>${g.p1 === S.me ? `<button class="btn ghost" data-act="cancel" data-id="${esc(g.id)}">Close this table</button>` : `<button class="btn" data-act="join" data-id="${esc(g.id)}" ${online() ? '' : 'disabled'}>Join this table</button>`}</div>${renderRules(false)}</div>`;
+    const host = g.p1 === S.me;
+    return `${backBar()}<div class="pad stack"><div class="panel">
+      <div class="eyebrow">Invite · ${g.deals} deal${g.deals > 1 ? 's' : ''}</div>
+      <h2>${host ? 'Waiting for a friend' : esc(want(g.p1)) + ' wants a game'}</h2>
+      ${host ? `<p class="muted" style="margin:0">Send this game's invite link to a friend. When they open it and tap Join, the game starts.</p>
+        <button class="btn go wide" data-act="share" data-id="${esc(g.id)}">Share invite link</button>
+        <button class="btn ghost wide" data-act="cancel" data-id="${esc(g.id)}">Cancel this game</button>`
+      : online() ? `<button class="btn go wide" data-act="join" data-id="${esc(g.id)}">Join game</button>`
+      : `<p class="muted" style="margin:0">${S.api ? 'Pick a username on the home screen first, then open this link again.' : 'Online play isn\'t available right now.'}</p>`}
+    </div>${renderRules(false)}</div>`;
   }
 
   const d = dealCards(g.seed, k);
   const P = (g.picks || {})['d' + k] || {};
   const locked = seat && P[seat];
   const result = scoreDeal(g, k);
+  if (result && seat && !S.revealed.has(g.id + ':' + k)) {
+    S.revealed.add(g.id + ':' + k);
+    if (P[seat] && Date.now() - (g.updatedAt || 0) < 60000 || g.local) (result[seat] >= result[seat === 'p1' ? 'p2' : 'p1'] ? fx.win : fx.lose)();
+  }
   const dkey = g.id + ':' + k;
   const hand = seat ? d[seat] : null;
   if (seat && !S.drafts[dkey]) S.drafts[dkey] = locked ? P[seat].slice() : Array(10).fill(null);
@@ -207,7 +370,6 @@ function renderGame(g) {
   const meLabel = seat ? 'You' : 'P1', themLabel = seat ? 'Them' : 'P2';
   const mySeat = seat || 'p1', opSeat = seat ? opp : 'p2';
   const backs = n => Array(n).fill('<span class="card back"></span>').join('');
-  const avatar = (id, cls = '') => `<span class="av ${cls}" aria-hidden="true">${esc((id === 'you' || id === S.me ? S.myName || 'Me' : want(id) || '?').trim().charAt(0).toUpperCase())}</span>`;
   const myId = seat ? g[seat] : g.p1, opId = seat ? themId : g.p2;
   const placed = seat && !result ? new Set(draft.filter(Boolean)) : new Set();
   const full = placed.size === 10;
@@ -216,7 +378,7 @@ function renderGame(g) {
   // Top bar: back, match title, sort/clear while placing cards
   const head = `
   <div class="tbar">
-    <button class="pillbtn" data-act="home" aria-label="Back to lobby"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button class="pillbtn" data-act="go" data-to="" aria-label="Back to home">${ICON.back}</button>
     <div class="ttl"><div class="vs">${esc(seat ? want(themId) : want(g.p1) + ' vs ' + want(g.p2))}</div><div class="sub">${g.tid ? esc(g.tname || 'Tournament') + ' · ' : ''}Deal ${k} of ${g.deals}${g.local ? ' · practice' : ''}</div></div>
     <div class="tools">${editing ? `<button class="txtbtn" data-act="sort">${S.sortBy === 'suit' ? 'Rank' : 'Suit'}</button><button class="txtbtn" data-act="clear" ${placed.size ? '' : 'disabled'}>Clear</button>` : ''}</div>
   </div>`;
@@ -276,7 +438,7 @@ function renderGame(g) {
       ${T.done ? `<div class="verdict">${esc(verdict)}</div>` : ''}${hist}
     </div>`;
     goBtn = T.done
-      ? (g.local ? '<button class="round go" data-act="practice-new" aria-label="Play another practice match">AGAIN</button>' : '<button class="round go" data-act="home" aria-label="Back to lobby">DONE</button>')
+      ? (g.local ? '<button class="round go" data-act="practice-new" aria-label="Play another practice match">AGAIN</button>' : '<button class="round go" data-act="go" data-to="" aria-label="Back to home">DONE</button>')
       : seat ? `<button class="round go" data-act="next" aria-label="Deal ${k + 1}">NEXT</button>` : '';
   } else if (seat) {
     bottom = `<div class="hand">${sortHand(hand).map(c => cardHTML(c, placed.has(c) ? 'used' : '', placed.has(c) || locked ? 'aria-disabled="true"' : `role="button" tabindex="0" data-act="place" data-card="${c}"`)).join('')}</div>`;
@@ -359,34 +521,91 @@ function botMove(g) { const d = dealCards(g.seed, g.deal); g.picks['d' + g.deal]
 /* ---------------- actions ---------------- */
 const currentGame = () => (S.route.view === 'practice' ? S.practice : S.games[S.route.id]);
 const errMsg = (e, fallback) => (e && e.code === 'permission-denied' ? "You don't have permission to do that." : fallback);
+const inviteUrl = id => location.origin + location.pathname + '#g-' + id;
 
-app.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (el) act(el.dataset.act, el, e); });
+app.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (el && !el.disabled) act(el.dataset.act, el, e); });
 app.addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button][data-act]')) { e.preventDefault(); act(e.target.dataset.act, e.target, e); }
 });
-document.addEventListener('input', e => { if (e.target.id === 'tname') S.tname = e.target.value; if (e.target.id === 'pname') S.nameDraft = e.target.value; });
+document.addEventListener('input', e => {
+  const id = e.target.id, v = e.target.value;
+  if (id === 'tname') S.tname = v;
+  if (id === 'pname') S.form.name = v;
+  if (id === 'phandle') S.form.handle = v;
+  if (id === 'opp') S.form.opp = v;
+  if (id === 'deals') S.form.deals = v;
+});
+const cleanHandle = s => s.trim().replace(/^@/, '').toLowerCase();
+
 app.addEventListener('submit', async e => {
-  if (e.target.dataset.form !== 'name') return;
+  const form = e.target.dataset.form;
+  if (!form) return;
   e.preventDefault();
-  const name = S.nameDraft.trim().slice(0, 24);
-  if (!name) return toast('Type a name first.');
-  try { await S.api.setName(name); S.myName = name; S.names[S.me] = name; try { localStorage.setItem('flops-name', name); } catch {} render(); }
-  catch (err) { toast(errMsg(err, "Couldn't save your name. Try again.")); }
+  const api = S.api, btn = e.target.querySelector('[type=submit]');
+  if (!api) return;
+  const busy = on => { if (btn) btn.disabled = on; };
+
+  if (form === 'setup') {
+    const name = S.form.name.trim().slice(0, 24), handle = cleanHandle(S.form.handle);
+    if (!name) return toast('Type your name first.');
+    if (!HANDLE_RE.test(handle)) return toast('Usernames are 3 to 15 lowercase letters, numbers or _.');
+    busy(true);
+    try {
+      const r = await api.claimHandle(handle, name);
+      if (r === 'taken') { busy(false); return toast('@' + handle + ' is taken. Try another.'); }
+      S.myName = name; S.myHandle = handle; S.names[S.me] = name;
+      try { localStorage.setItem('flops-name', name); } catch {}
+      render();
+    } catch (err) { busy(false); toast(errMsg(err, "Couldn't save. Try again.")); }
+    return;
+  }
+  if (form === 'rename') {
+    const name = S.form.name.trim().slice(0, 24);
+    if (!name) return toast('Type a name first.');
+    busy(true);
+    try { await api.setName(name); S.myName = name; S.names[S.me] = name; S.editing = null; render(); }
+    catch (err) { busy(false); toast(errMsg(err, "Couldn't save your name. Try again.")); }
+    return;
+  }
+  if (form === 'challenge') {
+    const handle = cleanHandle(S.form.opp);
+    if (!HANDLE_RE.test(handle)) return toast("Type your friend's @username.");
+    if (handle === S.myHandle) return toast("That's you! Type a friend's username.");
+    busy(true);
+    try {
+      const uid = await api.lookupHandle(handle);
+      if (!uid) { busy(false); return toast('No player called @' + handle + '.'); }
+      const id = newId('g'), now = Date.now();
+      await api.createGame({ id, p1: S.me, p2: uid, status: 'playing', deals: +S.form.deals || 5, deal: 1, seed: randHex(16), picks: {}, tid: null, createdAt: now, updatedAt: now });
+      S.form.opp = '';
+      go('g-' + id);
+    } catch (err) { busy(false); toast(errMsg(err, "Couldn't start the game. Try again.")); }
+  }
 });
 
 async function act(a, el, e) {
   const g = currentGame();
   const api = S.api;
   switch (a) {
-    case 'home': return go('');
-    case 'rules': return go('rules');
-    case 'rename': S.nameDraft = S.myName; S.myName = ''; return render();
-    case 'practice': startPractice(+(document.getElementById('deals')?.value || 5)); return go('practice');
+    case 'go': return go(el.dataset.to || '');
+    case 'back': return history.length > 1 ? history.back() : go('');
+    case 'practice': startPractice(+S.form.deals || 5); return go('practice');
     case 'practice-new': startPractice(S.practice?.deals || 5); render(); return window.scrollTo(0, 0);
     case 'open': return go('g-' + el.dataset.id);
     case 'opentour': return go('t-' + el.dataset.id);
     case 'chat': return openChat();
     case 'sort': S.sortBy = S.sortBy === 'suit' ? 'rank' : 'suit'; return render();
+    case 'pref': prefs[el.dataset.k] = !prefs[el.dataset.k]; savePrefs(); if (el.dataset.k === 'sound') tone([660], 0.05); if (el.dataset.k === 'vibrate') buzz(15); return render();
+    case 'editname': S.editing = 'name'; S.form.name = S.myName; render(); document.getElementById('pname')?.focus(); return;
+    case 'canceledit': S.editing = null; return render();
+    case 'share': {
+      const url = inviteUrl(el.dataset.id);
+      try {
+        if (navigator.share) await navigator.share({ title: 'Flops', text: 'Play me at Flops', url });
+        else { await navigator.clipboard.writeText(url); toast('Invite link copied. Send it to a friend.'); }
+      } catch (err) { if (err && err.name !== 'AbortError') toast(url); }
+      return;
+    }
   }
 
   if (a === 'board' || a === 'place' || a === 'unplace' || a === 'clear') {
@@ -394,8 +613,8 @@ async function act(a, el, e) {
     const dkey = g.id + ':' + g.deal, draft = S.drafts[dkey];
     if (!draft) return;
     if (a === 'board') { if (e.target.closest('[data-act=unplace]')) return; S.active[dkey] = +el.dataset.b; return render(); }
-    if (a === 'clear') { S.drafts[dkey] = Array(10).fill(null); S.active[dkey] = 0; return render(); }
-    if (a === 'unplace') { e.stopPropagation(); const s = +el.dataset.slot; draft[s] = null; S.active[dkey] = Math.floor(s / 2); return render(); }
+    if (a === 'clear') { S.drafts[dkey] = Array(10).fill(null); S.active[dkey] = 0; fx.unplace(); return render(); }
+    if (a === 'unplace') { e.stopPropagation(); const s = +el.dataset.slot; draft[s] = null; S.active[dkey] = Math.floor(s / 2); fx.unplace(); return render(); }
     // place: fill the active board, or the next board with room
     const c = el.dataset.card;
     if (draft.includes(c)) return;
@@ -404,6 +623,7 @@ async function act(a, el, e) {
     if (!hasRoom(b)) { const nb = [0, 1, 2, 3, 4].find(hasRoom); if (nb === undefined) return; b = nb; }
     if (!draft[b * 2]) draft[b * 2] = c; else draft[b * 2 + 1] = c;
     S.active[dkey] = hasRoom(b) ? b : ([1, 2, 3, 4].map(o => (b + o) % 5).find(hasRoom) ?? b);
+    fx.place();
     return render();
   }
 
@@ -411,6 +631,7 @@ async function act(a, el, e) {
     if (!g) return;
     const seat = seatOf(g), draft = S.drafts[g.id + ':' + g.deal];
     if (!seat || !draft || draft.some(x => !x)) return;
+    fx.lock();
     if (g.local) { g.picks['d' + g.deal][seat] = draft.slice(); return render(); }
     el.disabled = true;
     try { await api.savePicks(g.id, g.deal, seat, draft.slice()); }
@@ -429,13 +650,13 @@ async function act(a, el, e) {
   }
   if (!api) return;
 
-  if (a === 'new') {
-    const deals = +(document.getElementById('deals')?.value || 5), id = newId('g');
+  if (a === 'invite') {
+    const id = newId('g'), now = Date.now();
     el.disabled = true;
     try {
-      await api.createGame({ id, p1: S.me, p2: null, status: 'waiting', deals, deal: 1, seed: randHex(16), picks: {}, tid: null, createdAt: Date.now(), updatedAt: Date.now() });
+      await api.createGame({ id, p1: S.me, p2: null, status: 'waiting', deals: +S.form.deals || 5, deal: 1, seed: randHex(16), picks: {}, tid: null, createdAt: now, updatedAt: now });
       go('g-' + id);
-    } catch (err) { toast(errMsg(err, "Couldn't open a table. Try again.")); el.disabled = false; }
+    } catch (err) { toast(errMsg(err, "Couldn't create the invite. Try again.")); el.disabled = false; }
     return;
   }
   if (a === 'join') {
@@ -444,16 +665,26 @@ async function act(a, el, e) {
     try {
       const r = await api.joinGame(id);
       if (r === 'ok') go('g-' + id);
-      else { toast(r === 'gone' ? 'That table was closed.' : 'That table is already taken.'); el.disabled = false; }
+      else { toast(r === 'gone' ? 'That game was cancelled.' : 'That game already has two players.'); el.disabled = false; }
     } catch (err) { toast(errMsg(err, "Couldn't join. Try again.")); el.disabled = false; }
     return;
   }
-  if (a === 'cancel') { try { await api.deleteGame(el.dataset.id); go(''); } catch (err) { toast(errMsg(err, "Couldn't close the table.")); } return; }
+  if (a === 'cancel') { try { await api.deleteGame(el.dataset.id); go(''); } catch (err) { toast(errMsg(err, "Couldn't cancel the game.")); } return; }
+  if (a === 'delacct') {
+    if (!confirm('Delete your account? Your name and @' + S.myHandle + ' are removed and this can\'t be undone. Games you played stay in your opponents\' lists.')) return;
+    el.disabled = true;
+    try {
+      await api.deleteAccount(S.myHandle);
+      try { Object.keys(localStorage).filter(k => k.startsWith('flops-')).forEach(k => localStorage.removeItem(k)); } catch {}
+      location.hash = ''; location.reload();
+    } catch (err) { toast(errMsg(err, "Couldn't delete your account. Try again.")); el.disabled = false; }
+    return;
+  }
   if (a === 'newtour') {
     const name = S.tname.trim().slice(0, 40) || 'Flops tournament';
-    const deals = +(document.getElementById('deals')?.value || 5), id = newId('t');
+    const id = newId('t');
     el.disabled = true;
-    try { await api.createTour({ id, name, host: S.me, deals, status: 'open', players: [], createdAt: Date.now() }); S.tname = ''; go('t-' + id); }
+    try { await api.createTour({ id, name, host: S.me, deals: +S.form.deals || 5, status: 'open', players: [], createdAt: Date.now() }); S.tname = ''; go('t-' + id); }
     catch (err) { toast(errMsg(err, "Couldn't create the tournament.")); el.disabled = false; }
     return;
   }
@@ -462,7 +693,7 @@ async function act(a, el, e) {
   if (!t) return;
   if (a === 'tjoin') { try { await api.joinTour(t.id); } catch (err) { toast(errMsg(err, "Couldn't join. Try again.")); } return; }
   if (a === 'tleave') { try { await api.leaveTour(t.id); } catch (err) { toast(errMsg(err, "Couldn't leave. Try again.")); } return; }
-  if (a === 'tcancel' && t.host === S.me) { try { await api.deleteTour(t.id); go(''); } catch (err) { toast(errMsg(err, "Couldn't cancel.")); } return; }
+  if (a === 'tcancel' && t.host === S.me) { try { await api.deleteTour(t.id); go('tours'); } catch (err) { toast(errMsg(err, "Couldn't cancel.")); } return; }
   if (a === 'tstart' && t.host === S.me) {
     const ps = Object.keys(S.entrants[t.id] || {});
     if (ps.length < 2) return;
@@ -534,37 +765,57 @@ chatForm.addEventListener('submit', async e => {
 });
 
 /* ---------------- data wiring ---------------- */
+// Your games come from two live queries (you as p1, you as p2), plus tournament games and any single match you open by link.
+function mergeGames() { S.games = Object.assign({}, ...Object.values(S.tgames), S.gx, S.g1, S.g2); }
+
 function subscribeTour(id) {
   if (!S.api) return;
   const offs = [
     S.api.watchEntrants(id, m => { S.entrants[id] = m; render(); }, () => {}),
-    S.api.watchTourGames(id, m => { S.tgames[id] = m; Object.assign(S.games, m); render(); }, () => {}),
+    S.api.watchTourGames(id, m => { S.tgames[id] = m; mergeGames(); render(); }, () => {}),
   ];
   S.tsub = { id, off: () => offs.forEach(f => f()) };
 }
+/** Watch the open match directly, so invite links work before you're one of its players. */
+function syncGameSub() {
+  const id = S.api && S.route.view === 'game' ? S.route.id : null;
+  if ((S.xsub && S.xsub.id) === id) return;
+  if (S.xsub) { S.xsub.off(); S.xsub = null; S.gx = {}; mergeGames(); }
+  if (!id) return;
+  const off = S.api.watchGame(id, g => {
+    S.gx = g ? { [id]: g } : {};
+    if (S.netState === 'loading' && !g) S.netState = 'ok';
+    mergeGames(); render();
+  }, err => console.error(err));
+  S.xsub = { id, off };
+}
 
 async function boot() {
+  applyPrefs();
   S.route = parseRoute();
   if (S.route.view === 'practice') startPractice();
-  try { S.nameDraft = localStorage.getItem('flops-name') || ''; } catch {}
+  try { S.form.name = localStorage.getItem('flops-name') || ''; } catch {}
   render();
 
   let api = null;
   try { api = await connect(); } catch (err) { console.error(err); S.netState = 'error'; return render(); }
   if (!api) { S.netState = 'off'; return render(); }
   S.api = api; S.me = api.me;
-  S.myName = await api.myName().catch(() => '');
-  if (S.myName) S.names[S.me] = S.myName;
+  const prof = await api.myProfile().catch(() => ({}));
+  S.myName = prof.name || ''; S.myHandle = prof.username || '';
+  if (S.myName) { S.names[S.me] = S.myName; S.form.name = S.myName; }
 
   const slow = setTimeout(() => { if (S.netState === 'loading') { S.netState = 'slow'; render(); } }, 10000);
-  api.watchGames((m, fromCache) => {
+  api.watchMyGames((which, m, fromCache) => {
     if (!fromCache) { clearTimeout(slow); S.netState = 'ok'; }
-    Object.values(S.games).forEach(g => { if (g.tid && !m[g.id]) m[g.id] = g; }); // keep older tournament games
-    S.games = m; render();
+    S[which] = m; mergeGames(); render();
   }, err => { console.error(err); clearTimeout(slow); S.netState = 'error'; render(); });
   api.watchTours(m => { S.tours = m; render(); }, () => {});
   if (S.route.view === 'tour') subscribeTour(S.route.id);
+  syncGameSub();
   syncChat();
   render();
 }
 boot();
+// Keep "5m ago" labels fresh on the home screen.
+setInterval(() => { if (S.route.view === 'home' && !document.hidden) render(); }, 60000);
