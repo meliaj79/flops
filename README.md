@@ -18,7 +18,7 @@ index.html            Page shell; loads fonts, Firebase and the app
 styles.css            All styling (phone-first)
 cards.js              Game logic: hand evaluator, seeded deals, scoring, practice bot
 app.js                Screens and controls: lobby, table, tournaments, practice
-backend.js            Online play through Firebase (Firestore + anonymous sign-in)
+backend.js            Online play through Firebase (Firestore + email accounts)
 firebase-config.js    Your Firebase project settings (fill this in)
 firestore.rules       Database security rules (paste into Firebase)
 ```
@@ -36,19 +36,20 @@ Practice mode works straight away. Online play needs step 2.
 ## 2. Turn on online play (Firebase, free tier)
 
 1. Go to <https://console.firebase.google.com>, click **Add project**, and follow the prompts. Google Analytics is not needed.
-2. **Authentication:** Build → Authentication → Get started → Sign-in method → enable **Anonymous**.
+2. **Authentication:** Build → Authentication → Get started → Sign-in method → enable **Email/Password** (leave *Email link* and *Anonymous* off). Verification and password-reset emails are sent by Firebase; you can edit their wording under Authentication → **Templates**.
 3. **Database:** Build → Firestore Database → Create database. Pick a location near you, start in **production mode**.
 4. **Rules:** In Firestore → **Rules**, replace everything with the contents of `firestore.rules`, then **Publish**.
 5. **Web app config:** Project settings (gear icon) → *Your apps* → click the **</>** (Web) icon, register an app, and copy the `firebaseConfig` values into `firebase-config.js`. Commit and push.
 6. **Allow your domain:** Authentication → Settings → **Authorized domains** → add `<your-username>.github.io`.
 
-Open the site, choose a name and @username, and tell your friends your username.
+Open the site, create an account, verify your email, choose a name and @username, and tell your friends your username.
 
 > The Firebase config values are not secret. They only identify your project, and `firestore.rules` controls who can read and write.
 
 ## Playing
 
-- **First open:** pick your name and a unique **@username**. Usernames are first come, first served and can't be changed.
+- **First open:** create an account with your email and a password, tap the link in the verification email, then pick your name and a unique **@username**. *Forgot your password?* on the log-in screen emails a reset link. Practice mode works without an account.
+- **Username:** Usernames are first come, first served and can't be changed.
 - **Home** lists your games: whose turn it is, the latest chat message, your score lead (green) or deficit (red), and when it was last played. Your turn comes first.
 - **New game:** type a friend's @username to start a match with them straight away, or create an **invite link** to send to someone. Or practise against the bot.
 - **At the table:** tap a board, then tap two cards from your hand. Tap a placed card to take it back. Tap **SET** when all five boards are filled.
@@ -61,7 +62,7 @@ Open the site, choose a name and @username, and tell your friends your username.
 
 - **Updating from an older version?** Paste `firestore.rules` into Firebase again and **Publish** whenever it changes, or usernames and chat won't work.
 
-- **Identity is per device.** Anonymous sign-in remembers you in that browser. If you clear site data or switch phones, you appear as a new player.
+- **Accounts work on any device.** Log in with the same email and password on a new phone and your games are there. Settings has **Log out** and **Delete account** (asks for your password).
 - **Hidden cards are trust-based.** Both phones compute the deal from a shared seed stored with the match, and the app only shows you your own hand. Someone with developer tools could work out the other hand, so this suits friendly games, not real-money play.
 - **Cost:** a group of friends will stay well inside Firebase's free Spark plan.
 

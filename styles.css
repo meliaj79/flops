@@ -39,7 +39,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,[role=button]:focu
 .pad{padding-block:20px}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .row > .grow{flex:1 1 140px;min-width:0}
-select,input[type=text]{background:rgba(255,255,255,.14);color:var(--ink);border:0;border-radius:14px;padding:10px 14px;min-height:48px;font:inherit;width:100%}
+select,input[type=text],input[type=email],input[type=password]{background:rgba(255,255,255,.14);color:var(--ink);border:0;border-radius:14px;padding:10px 14px;min-height:48px;font:inherit;width:100%}
 input::placeholder{color:var(--muted)}
 select option{color:#000}
 label.field{display:grid;gap:6px;font-size:13px;color:var(--muted)}
@@ -211,3 +211,12 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 @media (max-width: 360px){
   .fan .card + .card{margin-left:-6px}
 }
+
+/* account screens */
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--navy-soft);border-radius:99px;padding:4px}
+.seg button{border:0;background:none;border-radius:99px;padding:10px;font-weight:800;color:var(--muted)}
+.seg button[aria-selected=true]{background:var(--card);color:var(--navy)}
+.srow.col{flex-direction:column;align-items:stretch}
+.srow.col input{flex:none}
+.btn.danger{background:#f0436a;color:#fff}
+.ellip{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
