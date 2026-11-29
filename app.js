@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=8';
-import { connect } from './backend.js?v=8';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=9';
+import { connect } from './backend.js?v=9';
 
-const VERSION = '1.0.8';
+const VERSION = '1.0.9';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 const S = {
   fb: null, auth: 'loading', authMode: 'login', api: null, me: null, myName: '', myHandle: '', netState: 'loading',
@@ -499,7 +499,7 @@ function renderGame(g) {
     : T.winner === 'draw' ? 'Match drawn'
     : seat ? (T.winner === seat ? 'You win the match' : `${want(themId)} wins the match`) : `${want(g[T.winner])} wins`;
 
-  // Top bar: back, match title, sort/clear while placing cards
+  // Top bar: back, match title, options menu (resign)
   const head = `
   <div class="tbar">
     <button class="pillbtn" data-act="go" data-to="" aria-label="Back to home">${ICON.back}</button>
@@ -507,7 +507,6 @@ function renderGame(g) {
     <div class="tools">${seat && !T.done ? `<button class="iconbtn more" data-act="menu" aria-label="Game options" aria-expanded="${S.menu}">${ICON.more}</button>` : ''}</div>
   </div>
   ${S.menu && seat && !T.done ? `<div class="gmenu" role="menu">
-    ${editing ? `<button role="menuitem" data-act="sort">Sort by ${S.sortBy === 'suit' ? 'rank' : 'suit'}</button><button role="menuitem" data-act="clear" ${placed.size ? '' : 'disabled'}>Clear my boards</button>` : ''}
     <button role="menuitem" class="danger" data-act="resign">Resign</button>
   </div>` : ''}`;
 
@@ -581,11 +580,13 @@ function renderGame(g) {
     bottom = `<div class="summary"><div class="sub">Hands show once both players lock in.</div></div>`;
   }
 
+  // While placing cards: Clear and Sort sit between Chat and SET.
+  const tools = editing ? `<button class="round tool" data-act="clear" ${placed.size ? '' : 'disabled'} aria-label="Clear my boards">CLEAR</button><button class="round tool" data-act="sort" aria-label="Sort by ${S.sortBy === 'suit' ? 'rank' : 'suit'}">SORT</button>` : '';
   const meZone = `
   <div class="player me">
     ${avatar(myId, 'mine')}
     <div class="pinfo"><div class="nm">${esc(seat ? 'Me' : want(g.p1))}</div><div class="pts"><span class="num">${fmt(myTot)}</span> · ${hint}</div></div>
-    ${chatBtn}${goBtn}
+    ${chatBtn}${tools}${goBtn}
   </div>`;
 
   if (T.done && !g.local && g.status !== 'done' && seat && S.api) S.api.markDone(g.id).catch(() => {});
