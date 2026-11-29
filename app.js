@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=7';
-import { connect } from './backend.js?v=7';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=8';
+import { connect } from './backend.js?v=8';
 
-const VERSION = '1.0.7';
+const VERSION = '1.0.8';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 const S = {
   fb: null, auth: 'loading', authMode: 'login', api: null, me: null, myName: '', myHandle: '', netState: 'loading',
@@ -284,6 +284,7 @@ function renderAuth() {
       ${signup ? '<div class="small muted">At least 8 characters.</div>' : ''}
       <button class="btn go wide" type="submit">${signup ? 'Create account' : 'Log in'}</button>
     </form>
+    ${signup ? '<div class="small muted center">By creating an account you agree to our <a href="privacy.html">Privacy Policy</a>.</div>' : ''}
     ${signup ? '' : '<button class="linkbtn" data-act="forgot">Forgot your password?</button>'}
     <button class="btn ghost wide" data-act="practice">Practice without an account</button>
   </section>`;
@@ -423,6 +424,7 @@ function renderSettings() {
     ${tog('fourColor', 'Four-color deck', 'Each suit gets its own colour')}
     <div class="shead">Help</div>
     <button class="srow link" data-act="go" data-to="rules"><span class="grow">How to play</span>${ICON.chev}</button>
+    <a class="srow link" href="privacy.html"><span class="grow">Privacy policy</span>${ICON.chev}</a>
     <div class="srow"><div class="grow"><div>Fair dealing</div><div class="small muted">Every deal is shuffled from a random seed created when the match starts. No real money is involved and nothing can be cashed out.</div></div></div>
     <div class="shead">Other</div>
     <div class="srow"><span class="grow">Version ${VERSION}</span></div>

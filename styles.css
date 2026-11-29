@@ -281,3 +281,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .gmenu button.danger{color:#ff9db1}
 .gmenu button:not(:disabled):active{background:rgba(255,255,255,.08)}
 .table{position:relative}
+
+/* privacy link on sign-up */
+.center{text-align:center}
+.small a{color:var(--accent)}
+a.srow{text-decoration:none}

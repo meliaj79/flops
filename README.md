@@ -75,3 +75,6 @@ python3 -m http.server 8000
 ```
 
 Then open <http://localhost:8000>. To test online play locally, add `localhost` to Firebase's authorized domains (it usually is by default).
+
+## Privacy policy
+`privacy.html` is published at https://meliaj79.github.io/flops/privacy.html and linked from Settings and the sign-up screen. Use that address in App Store Connect and Google Play Console. Update the page and its "Last updated" date if the app starts collecting anything new.
