@@ -276,7 +276,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .okbtn{justify-self:center;min-width:60%;border-radius:8px}
 
 /* game options menu */
-.tbar{position:relative}
+/* Pinned like the other screens' top bar: iPhones colour the area behind the clock from a pinned bar, otherwise from the page background. */
+.tbar{position:sticky;top:0;z-index:10}
 .iconbtn.more{color:var(--ink);justify-self:end}
 .gmenu{position:absolute;right:10px;top:calc(58px + env(safe-area-inset-top, 0px));z-index:25;min-width:200px;display:grid;background:var(--navy);border-radius:14px;padding:6px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
 .gmenu button{background:none;border:0;text-align:left;padding:12px 14px;border-radius:10px;font-weight:800;color:var(--ink)}
