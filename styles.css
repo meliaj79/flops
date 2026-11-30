@@ -369,3 +369,9 @@ body.home .tabbar{position:relative;margin-inline:calc(-1 * max(18px, env(safe-a
 .pgoal{display:flex;align-items:center;gap:8px;background:rgba(4,30,48,.3);border-radius:99px;padding:8px 16px;font-weight:800;margin:6px 0 14px}
 .pgoal svg{width:18px;height:18px;color:var(--accent)}
 .pending .ebtns{width:100%}
+
+/* "Jack invited you to play" note on the sign-up screens */
+.invnote{display:flex;align-items:center;gap:12px;background:rgba(4,30,48,.3);border-radius:14px;padding:12px 14px;font-weight:700;line-height:1.35}
+.invnote svg{flex:none;width:30px;height:30px;color:var(--accent)}
+.invnote b{color:var(--tie)}
+.topbar + .invnote{margin:16px 0 0}

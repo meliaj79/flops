@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=21';
-import { connect } from './backend.js?v=21';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=22';
+import { connect } from './backend.js?v=22';
 
-const VERSION = '1.0.21';
+const VERSION = '1.0.22';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 const S = {
   hidden: {}, // archived games you deleted (ids)
@@ -147,7 +147,8 @@ const ICON = {
 const TABS = ['home', 'new', 'tours'];
 function parseRoute() {
   const h = location.hash.replace('#', '');
-  if (h.startsWith('g-')) return { view: 'game', id: h.slice(2) };
+  // Invite links carry the sender's name after a ~ (#g-<id>~Jack) so it can be shown before logging in.
+  if (h.startsWith('g-')) { const [id, from] = h.slice(2).split('~'); let name = ''; try { name = decodeURIComponent(from || ''); } catch {} return { view: 'game', id, from: name.slice(0, 24) }; }
   if (h.startsWith('t-')) return { view: 'tour', id: h.slice(2) };
   if (['practice', 'rules', 'new', 'tours', 'settings'].includes(h)) return { view: h };
   return { view: 'home' };
@@ -219,6 +220,7 @@ function render() {
   // Online but not logged in (or email not verified yet): show the account screens. Practice and rules stay open.
   const gated = S.fb && S.auth !== 'in' && !['practice', 'rules'].includes(v);
   if (gated) html = renderAuth();
+  else if (S.api && !S.myHandle && v === 'game') html = topBar('Flops') + inviteNote(true) + renderSetup();
   const tabs = TABS.includes(v) && !gated && !(S.api && !S.myHandle);
 
   // Keep focus and caret if a live update re-renders while someone is typing.
@@ -426,6 +428,7 @@ function renderAuth() {
   if (S.auth === 'loading') return `${topBar('Flops')}<div class="pad"><div class="empty">Loading…</div></div>`;
   if (S.auth === 'verify') return `${topBar('Check your email')}
   <section class="pad stack">
+    ${inviteNote(true)}
     <div><h2>Verify your email</h2><p class="muted">We sent a link to <b>${esc(S.fb.email())}</b>. Tap the link in that email, then come back here. Check your spam folder if you can't see it.</p></div>
     <button class="btn go wide" data-act="checkverify">I've verified my email</button>
     <button class="btn ghost wide" data-act="resend">Send the email again</button>
@@ -434,6 +437,7 @@ function renderAuth() {
   const signup = S.authMode === 'signup';
   return `${topBar('Flops')}
   <section class="pad stack">
+    ${inviteNote(false)}
     <div><h2>${signup ? 'Create your account' : 'Welcome back'}</h2><p class="muted">${signup ? "Sign up with your email. We'll send a link to check it's yours." : 'Log in to play your friends.'}</p></div>
     <div class="seg" role="tablist">
       <button role="tab" aria-selected="${!signup}" data-act="authmode" data-m="login">Log in</button>
@@ -871,7 +875,33 @@ function botMove(g) { const d = dealCards(g.seed, g.deal); g.picks['d' + g.deal]
 /* ---------------- actions ---------------- */
 const currentGame = () => (S.route.view === 'practice' ? S.practice : S.games[S.route.id]);
 const errMsg = (e, fallback) => (e && e.code === 'permission-denied' ? "You don't have permission to do that." : fallback);
-const inviteUrl = id => location.origin + location.pathname + '#g-' + id;
+const inviteUrl = id => location.origin + location.pathname + '#g-' + id + (S.myName ? '~' + encodeURIComponent(S.myName) : '');
+
+/* ---------------- invite links survive signing up ----------------
+   A new player opening a link has to sign up, confirm their email and pick a username first.
+   The invite is remembered on this phone (for a week) and they're brought back to it at the end. */
+const INV_KEY = 'flops-invite';
+function rememberInvite(id, from) { try { localStorage.setItem(INV_KEY, JSON.stringify({ id, from: from || '', at: Date.now() })); } catch {} }
+function pendingInvite() {
+  try { const v = JSON.parse(localStorage.getItem(INV_KEY) || 'null'); if (v && v.id && Date.now() - v.at < 7 * 864e5) return v; } catch {}
+  return null;
+}
+function forgetInvite() { try { localStorage.removeItem(INV_KEY); } catch {} }
+/** Once logged in with a username, open the remembered invite. */
+function resumeInvite() {
+  const inv = pendingInvite();
+  if (!inv || S.auth !== 'in' || !S.myHandle) return false;
+  forgetInvite();
+  if (S.route.view === 'game' && S.route.id === inv.id) { render(); return true; }
+  go('g-' + inv.id);
+  return true;
+}
+function inviteNote(after) {
+  const inv = pendingInvite();
+  if (!inv) return '';
+  const who = inv.from ? `<b>${esc(inv.from)}</b>` : 'A friend';
+  return `<div class="invnote">${ICON.cards}<span>${after ? `Once that's done, we'll take you to ${inv.from ? esc(inv.from) + "'s" : 'the'} game.` : `${who} invited you to play Flops. Create an account (or log in) to join the game.`}</span></div>`;
+}
 
 app.addEventListener('click', e => {
   const sw = e.target.closest('.swipe');
@@ -942,7 +972,7 @@ app.addEventListener('submit', async e => {
       if (r === 'taken') { busy(false); return toast('@' + handle + ' is taken. Try another.'); }
       S.myName = name; S.myHandle = handle; S.names[S.me] = name;
       try { localStorage.setItem('flops-name', name); } catch {}
-      render();
+      if (!resumeInvite()) render();
     } catch (err) { busy(false); toast(errMsg(err, "Couldn't save. Try again.")); }
     return;
   }
@@ -1131,6 +1161,7 @@ async function act(a, el, e) {
     el.disabled = true;
     try {
       const r = await api.joinGame(id);
+      forgetInvite();
       if (r === 'ok') go('g-' + id);
       else { toast(r === 'gone' ? 'That game was cancelled.' : 'That game already has two players.'); el.disabled = false; }
     } catch (err) { toast(errMsg(err, "Couldn't join. Try again.")); el.disabled = false; }
@@ -1255,6 +1286,10 @@ async function boot() {
   if (location.hash && !/^#[gt]-/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
   S.route = parseRoute();
   try { S.form.name = localStorage.getItem('flops-name') || ''; } catch {}
+  if (S.route.view === 'game') {
+    rememberInvite(S.route.id, S.route.from);
+    if (!S.form.name) S.authMode = 'signup'; // new on this phone: start on Create account
+  }
   render();
 
   let fb = null;
@@ -1289,7 +1324,7 @@ async function startOnline() {
   if (S.route.view === 'tour') subscribeTour(S.route.id);
   syncGameSub();
   syncChat();
-  render();
+  if (!resumeInvite()) render(); // a link opened before signing up: go back to it
 }
 boot();
 
