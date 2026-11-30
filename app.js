@@ -1,11 +1,12 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=19';
-import { connect } from './backend.js?v=19';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=20';
+import { connect } from './backend.js?v=20';
 
-const VERSION = '1.0.19';
+const VERSION = '1.0.20';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 const S = {
+  hidden: {}, // archived games you deleted (ids)
   fb: null, auth: 'loading', authMode: 'login', api: null, me: null, myName: '', myHandle: '', netState: 'loading',
   g1: {}, g2: {}, gx: {}, games: {}, tours: {}, entrants: {}, tgames: {},
   names: {}, pending: new Set(),
@@ -133,6 +134,7 @@ const ICON = {
   trophy: svg('<path fill="currentColor" d="M7 3h10v2h3v3a4 4 0 0 1-4 4h-.3A5 5 0 0 1 13 14.9V18h3v3H8v-3h3v-3.1A5 5 0 0 1 8.3 12H8a4 4 0 0 1-4-4V5h3zm0 4H6v1a2 2 0 0 0 1 1.7zm10 0v2.7A2 2 0 0 0 18 8V7z"/>', 26),
   more: svg('<circle cx="5" cy="12" r="2.4" fill="currentColor"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/><circle cx="19" cy="12" r="2.4" fill="currentColor"/>', 26),
   search: svg('<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="3"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>', 28),
+  trash: svg('<path fill="currentColor" d="M9 2h6l1 2h4v2H4V4h4zM5 8h14l-1.2 13.1A1 1 0 0 1 16.8 22H7.2a1 1 0 0 1-1-.9zm4 2v10h1.6V10zm4.4 0v10H15V10z"/>', 26),
   flag: svg('<path fill="currentColor" d="M5 3h2v18H5zM8 4h11l-2.5 4L19 12H8z"/>', 26),
   cards: svg('<rect x="2.5" y="5" width="10" height="14" rx="2" transform="rotate(-14 7.5 12)" fill="currentColor" opacity=".5"/><rect x="11.5" y="5" width="10" height="14" rx="2" transform="rotate(14 16.5 12)" fill="currentColor" opacity=".5"/><rect x="7" y="3" width="10" height="15" rx="2" fill="currentColor"/><path d="M12 7.2c1.6 1.6 3 2.6 3 3.9a1.6 1.6 0 0 1-2.6 1.2l.5 1.9h-1.8l.5-1.9A1.6 1.6 0 0 1 9 11.1c0-1.3 1.4-2.3 3-3.9z" fill="#0b2a3d"/>', 30),
   caret: svg('<path fill="currentColor" d="M6 9h12l-6 7z"/>', 18),
@@ -282,11 +284,11 @@ function gameRow(g) {
     <div class="gi"><div class="t">${esc(opp ? want(opp) : 'Invite link')}</div><div class="s ${unseen ? 'unread' : ''}">${g.tid ? esc(g.tname || 'Tournament') + ' · ' : ''}${sub}</div></div>
     <div class="gr">${tag}<div class="ago">${ago(g.updatedAt || g.createdAt)}</div></div>
   </button>`;
-  // Live matches can be dragged left to show a Resign button behind the row.
-  if (!g.p2 || T.done) return row;
-  const open = S.swipeOpen === g.id;
-  return `<div class="swipe${open ? ' open' : ''}" data-id="${esc(g.id)}">
-    <button class="sact" data-act="resign" data-id="${esc(g.id)}" ${open ? '' : 'tabindex="-1" aria-hidden="true"'}>${ICON.flag}<span>Resign</span></button>
+  // Drag a row left: live matches show Resign, archived ones show Delete.
+  if (!g.p2) return row;
+  const open = S.swipeOpen === g.id, del = T.done;
+  return `<div class="swipe${open ? ' open' : ''}${del ? ' del' : ''}" data-id="${esc(g.id)}">
+    <button class="sact" data-act="${del ? 'delgame' : 'resign'}" data-id="${esc(g.id)}" ${open ? '' : 'tabindex="-1" aria-hidden="true"'}>${del ? ICON.trash : ICON.flag}<span>${del ? 'Delete' : 'Resign'}</span></button>
     ${row}
   </div>`;
 }
@@ -374,7 +376,7 @@ function renderHome() {
   const mine = Object.values(S.games).filter(g => g.p1 === S.me || g.p2 === S.me);
   const turnFirst = (a, b) => (myTurnState(b).cls === 'turn') - (myTurnState(a).cls === 'turn') || (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
   const live = mine.filter(g => !matchTotals(g).done).sort(turnFirst);
-  const finished = mine.filter(g => g.p2 && matchTotals(g).done).sort(turnFirst).slice(0, 10);
+  const finished = mine.filter(g => g.p2 && matchTotals(g).done && !S.hidden[g.id]).sort(turnFirst).slice(0, 50);
 
   const profile = `<section class="profile">
     ${avatar(S.me || 'you', 'xl')}
@@ -386,7 +388,7 @@ function renderHome() {
     <div class="glist">
       <div class="listhead">Games (${live.length})</div>
       <div class="rows">${live.length ? live.map(gameRow).join('') : `<div class="pad"><div class="empty">${empty}</div></div>`}</div>
-      ${finished.length ? `<div class="listhead">Finished</div><div class="rows">${finished.map(gameRow).join('')}</div>` : ''}
+      ${finished.length ? `<div class="listhead">Archive (${finished.length})</div><div class="rows arch">${finished.map(gameRow).join('')}</div>` : ''}
     </div>
     ${renderModal()}`;
 }
@@ -948,6 +950,14 @@ async function act(a, el, e) {
       return;
     }
     case 'open': return go('g-' + el.dataset.id);
+    case 'delgame': {
+      // Removes a finished match from your archive only. Your opponent keeps theirs.
+      const id = el.dataset.id;
+      S.swipeOpen = null; S.hidden[id] = true; buzz(8); render();
+      try { await S.api.hideGame(id); }
+      catch (err) { delete S.hidden[id]; render(); toast(errMsg(err, "Couldn't delete the game. Try again.")); }
+      return;
+    }
     case 'endok': if (S.endModal) markEndSeen(S.endModal); S.endModal = null; return render();
     case 'endhome': if (S.endModal) markEndSeen(S.endModal); S.endModal = null; return go('');
     case 'opentour': return go('t-' + el.dataset.id);
@@ -1203,6 +1213,7 @@ async function startOnline() {
   const api = S.api = S.fb.backend(); S.me = api.me;
   const prof = await api.myProfile().catch(() => ({}));
   S.myName = prof.name || ''; S.myHandle = prof.username || '';
+  S.hidden = { ...(prof.hidden || {}) };
   S.profileIn = true;
   if (S.myName) { S.names[S.me] = S.myName; S.form.name = S.myName; }
 
