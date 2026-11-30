@@ -42,8 +42,16 @@ service cloud.firestore {
       );
 
       allow update: if signedIn() && (
+        // An invite: the invited player accepts or declines, the sender can cancel.
+        // Nothing else (no cards) can change until it's accepted.
+        (resource.data.get('status', '') == 'invited'
+          && changed().hasOnly(['status', 'updatedAt'])
+          && ((uid() == resource.data.p2 && request.resource.data.status in ['playing', 'declined'])
+              || (uid() == resource.data.p1 && request.resource.data.status == 'cancelled')))
         // Players in the match: may only touch picks, deal number, status and the latest chat message.
-        (uid() in [resource.data.p1, resource.data.p2]
+        || (uid() in [resource.data.p1, resource.data.p2]
+          && !(resource.data.get('status', '') in ['invited', 'declined', 'cancelled'])
+          && request.resource.data.get('status', '') in ['playing', 'done']
           && changed().hasOnly(['picks', 'deal', 'status', 'lastMsg', 'resigned', 'updatedAt'])
           // You can only resign for yourself, and only once.
           && (!('resigned' in changed())

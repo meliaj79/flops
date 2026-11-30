@@ -122,6 +122,8 @@ function makeBackend(db, auth, me, fb) {
     setDeal(gid, k) { return db.doc('games/' + gid).update({ deal: k, updatedAt: now() }); },
     /** Give up the match; seat is 'p1' or 'p2'. */
     resign(gid, seat) { return db.doc('games/' + gid).update({ resigned: seat, status: 'done', updatedAt: now() }); },
+    /** Invites: 'playing' (accepted), 'declined' or 'cancelled'. */
+    setStatus(gid, status) { return db.doc('games/' + gid).update({ status, updatedAt: now() }); },
     markDone(gid) { return db.doc('games/' + gid).update({ status: 'done' }); },
     /** Hide a finished match from your own archive (saved on your profile, so it syncs across devices). */
     hideGame(gid) { return db.doc('players/' + me).set({ hidden: { [gid]: true } }, { merge: true }); },

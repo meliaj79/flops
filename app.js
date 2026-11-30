@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=20';
-import { connect } from './backend.js?v=20';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=21';
+import { connect } from './backend.js?v=21';
 
-const VERSION = '1.0.20';
+const VERSION = '1.0.21';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 const S = {
   hidden: {}, // archived games you deleted (ids)
@@ -126,6 +126,7 @@ function sortHand(h) {
 const svg = (d, w = 24) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" aria-hidden="true">${d}</svg>`;
 const ICON = {
   gear: svg('<path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1L11 21h4l.4-2.9a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/>', 28),
+  check: svg('<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>', 26),
   x: svg('<path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>', 26),
   back: svg('<path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>', 20),
   chev: svg('<path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>', 18),
@@ -213,7 +214,7 @@ function render() {
   else if (v === 'settings') html = renderSettings();
   else if (v === 'rules') html = renderRules(true);
   else if (v === 'practice') html = renderGame(S.practice);
-  else if (v === 'game') html = S.games[S.route.id] ? renderGame(S.games[S.route.id]) : renderMissing('match');
+  else if (v === 'game') { const g = S.games[S.route.id]; html = !g ? renderMissing('match') : isInvite(g) || isClosed(g) ? renderPending(g) : renderGame(g); }
   else if (v === 'tour') html = S.tours[S.route.id] ? renderTour(S.tours[S.route.id]) : renderMissing('tournament');
   // Online but not logged in (or email not verified yet): show the account screens. Practice and rules stay open.
   const gated = S.fb && S.auth !== 'in' && !['practice', 'rules'].includes(v);
@@ -249,8 +250,13 @@ function tabBar(v) {
   return `<nav class="tabbar" aria-label="Main">${t('home', '', 'Home', ICON.home)}${t('new', 'new', 'New game', ICON.plus)}${t('tours', 'tours', 'Tourneys', ICON.trophy)}</nav>`;
 }
 
+/** Invites: 'invited' until the friend accepts ('playing'), declines or the sender cancels. */
+const isInvite = g => g.status === 'invited';
+const isClosed = g => g.status === 'declined' || g.status === 'cancelled';
 function myTurnState(g) {
   const seat = g.p1 === S.me ? 'p1' : g.p2 === S.me ? 'p2' : null;
+  if (isInvite(g)) return seat === 'p2' ? { label: 'Invite', cls: 'turn' } : { label: 'Waiting', cls: 'wait' };
+  if (g.status === 'declined') return { label: 'Declined', cls: 'done' };
   if (!g.p2) return { label: 'Waiting', cls: 'wait' };
   const MT = matchTotals(g);
   if (MT.done) return { label: MT.resigned ? 'Resigned' : 'Final', cls: 'done' };
@@ -274,23 +280,42 @@ function gameRow(g) {
   const diff = T[seat] - T[oseat];
   const lm = g.lastMsg, unseen = lm && lm.uid !== S.me && lm.at > seenAt(g.id);
   const sub = !g.p2 ? 'Waiting for a friend to join'
+    : isInvite(g) ? `Waiting for ${esc(want(opp))} to accept · ${esc(goalText(g.deals, g.target))}`
+    : g.status === 'declined' ? `<span class="lost">Declined</span> · ${esc(want(opp))} said no`
     : T.done ? endLine(g, T, seat)
     : st.cls === 'turn' ? `<span class="turn">${st.label}</span>`
     : lm ? esc((lm.uid === S.me ? 'You: ' : '') + lm.text)
     : st.label;
-  const tag = g.p2 ? `<span class="tag ${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}">${diff > 0 ? '+' : diff < 0 ? '−' : ''}${fmt(Math.abs(diff))}</span>` : '';
+  const tag = g.p2 && !isInvite(g) && !isClosed(g) ? `<span class="tag ${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}">${diff > 0 ? '+' : diff < 0 ? '−' : ''}${fmt(Math.abs(diff))}</span>` : '';
   const row = `<button class="grow-row" data-act="open" data-id="${esc(g.id)}">
     ${avatar(opp, 'lg')}
     <div class="gi"><div class="t">${esc(opp ? want(opp) : 'Invite link')}</div><div class="s ${unseen ? 'unread' : ''}">${g.tid ? esc(g.tname || 'Tournament') + ' · ' : ''}${sub}</div></div>
     <div class="gr">${tag}<div class="ago">${ago(g.updatedAt || g.createdAt)}</div></div>
   </button>`;
-  // Drag a row left: live matches show Resign, archived ones show Delete.
+  // Drag a row left: live matches show Resign, sent invites Cancel, archived ones Delete.
   if (!g.p2) return row;
-  const open = S.swipeOpen === g.id, del = T.done;
-  return `<div class="swipe${open ? ' open' : ''}${del ? ' del' : ''}" data-id="${esc(g.id)}">
-    <button class="sact" data-act="${del ? 'delgame' : 'resign'}" data-id="${esc(g.id)}" ${open ? '' : 'tabindex="-1" aria-hidden="true"'}>${del ? ICON.trash : ICON.flag}<span>${del ? 'Delete' : 'Resign'}</span></button>
+  const [act, icon, label] = isInvite(g) ? ['cancelinv', ICON.x, 'Cancel'] : T.done || isClosed(g) ? ['delgame', ICON.trash, 'Delete'] : ['resign', ICON.flag, 'Resign'];
+  return swipeWrap(g.id, row, act, icon, label, act !== 'resign');
+}
+function swipeWrap(id, row, act, icon, label, dark) {
+  const open = S.swipeOpen === id;
+  return `<div class="swipe${open ? ' open' : ''}${dark ? ' del' : ''}" data-id="${esc(id)}">
+    <button class="sact" data-act="${act}" data-id="${esc(id)}" ${open ? '' : 'tabindex="-1" aria-hidden="true"'}>${icon}<span>${label}</span></button>
     ${row}
   </div>`;
+}
+/** An invite someone sent you: Accept or Decline right in the list (or drag left to decline). */
+function inviteRow(g) {
+  const id = esc(g.id);
+  const row = `<div class="grow-row inv">
+    ${avatar(g.p1, 'lg')}
+    <div class="gi"><div class="t">${esc(want(g.p1))}</div><div class="s">${esc(goalText(g.deals, g.target))} · ${ago(g.createdAt)}</div></div>
+    <div class="ibtns">
+      <button class="ibtn no" data-act="decline" data-id="${id}" aria-label="Decline ${esc(want(g.p1))}'s invite">${ICON.x}</button>
+      <button class="ibtn yes" data-act="accept" data-id="${id}" aria-label="Accept ${esc(want(g.p1))}'s invite">${ICON.check}</button>
+    </div>
+  </div>`;
+  return swipeWrap(g.id, row, 'decline', ICON.x, 'Decline', true);
 }
 
 /* Drag a game row left to reveal Resign. Vertical drags still scroll the list. */
@@ -375,8 +400,11 @@ function renderHome() {
   const head = topBar(esc(S.myName || 'Flops'), gear);
   const mine = Object.values(S.games).filter(g => g.p1 === S.me || g.p2 === S.me);
   const turnFirst = (a, b) => (myTurnState(b).cls === 'turn') - (myTurnState(a).cls === 'turn') || (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
-  const live = mine.filter(g => !matchTotals(g).done).sort(turnFirst);
-  const finished = mine.filter(g => g.p2 && matchTotals(g).done && !S.hidden[g.id]).sort(turnFirst).slice(0, 50);
+  // Invites to you sit on top; cancelled invites (and ones you declined) disappear.
+  const invites = mine.filter(g => isInvite(g) && g.p2 === S.me).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const shown = mine.filter(g => !(isInvite(g) && g.p2 === S.me) && g.status !== 'cancelled' && !(g.status === 'declined' && g.p2 === S.me));
+  const live = shown.filter(g => !matchTotals(g).done && !isClosed(g)).sort(turnFirst);
+  const finished = shown.filter(g => g.p2 && (matchTotals(g).done || isClosed(g)) && !S.hidden[g.id]).sort(turnFirst).slice(0, 50);
 
   const profile = `<section class="profile">
     ${avatar(S.me || 'you', 'xl')}
@@ -386,6 +414,7 @@ function renderHome() {
   const empty = S.netState === 'loading' && S.api ? 'Loading your games…' : online() ? 'No games yet. Tap New game to play a friend.' : 'Play the practice bot from New game.';
   return `${head}${profile}${notice() ? `<div class="pad">${notice()}</div>` : ''}
     <div class="glist">
+      ${invites.length ? `<div class="listhead">Game Invites (${invites.length})</div><div class="rows invs">${invites.map(inviteRow).join('')}</div>` : ''}
       <div class="listhead">Games (${live.length})</div>
       <div class="rows">${live.length ? live.map(gameRow).join('') : `<div class="pad"><div class="empty">${empty}</div></div>`}</div>
       ${finished.length ? `<div class="listhead">Archive (${finished.length})</div><div class="rows arch">${finished.map(gameRow).join('')}</div>` : ''}
@@ -460,7 +489,7 @@ function renderNew() {
   const canCreate = !!S.ng.pick && (S.ng.pick === 'bot' || on);
   const head = topBar('New Game',
     on ? `<button class="iconbtn" data-act="search" aria-label="Find a player by username" aria-expanded="${S.ng.searching}">${ICON.search}</button>` : '',
-    `<button class="createbtn" data-act="create" ${canCreate ? '' : 'disabled'}>Create</button>`);
+    `<button class="createbtn" data-act="create" ${canCreate ? '' : 'disabled'}>${S.ng.pick && S.ng.pick !== 'bot' ? 'Invite' : 'Create'}</button>`);
 
   // Everyone you've played, most recent first
   const seen = new Set(), recent = [];
@@ -727,6 +756,25 @@ function renderGame(g) {
   return `<div class="table ${result ? 'revealed' : ''}">${head}${oppZone}<div class="boards">${rows}</div>${meZone}${bottom}</div>${endPop}`;
 }
 
+/* ---------------- invites: nobody can play until the friend accepts ---------------- */
+function renderPending(g) {
+  const toMe = g.p2 === S.me, other = toMe ? g.p1 : g.p2, name = esc(want(other));
+  const goal = esc(goalText(g.deals, g.target));
+  let title, text, btns;
+  if (g.status === 'cancelled') { title = 'Invite cancelled'; text = toMe ? `${name} cancelled this invite.` : 'You cancelled this invite.'; btns = '<button class="btn go wide big" data-act="go" data-to="">BACK TO GAMES</button>'; }
+  else if (g.status === 'declined') { title = 'Invite declined'; text = toMe ? 'You declined this invite.' : `${name} declined your invite.`; btns = '<button class="btn go wide big" data-act="go" data-to="">BACK TO GAMES</button>'; }
+  else if (toMe) { title = 'Game invite'; text = `<b>${name}</b> wants to play Flops with you.`; btns = `<button class="btn go wide big" data-act="accept" data-id="${esc(g.id)}">ACCEPT</button><button class="btn ghost wide" data-act="decline" data-id="${esc(g.id)}">Decline</button>`; }
+  else { title = 'Invite sent'; text = `Waiting for <b>${name}</b> to accept. The game starts as soon as they do.`; btns = `<button class="btn go wide big" data-act="go" data-to="">BACK TO GAMES</button><button class="btn ghost wide" data-act="cancelinv" data-id="${esc(g.id)}">Cancel invite</button>`; }
+  return `${backBar(name)}
+  <section class="pending">
+    ${avatar(other, 'xl')}
+    <h2>${title}</h2>
+    <p>${text}</p>
+    <div class="pgoal">${ICON.flag}<span>${goal}</span></div>
+    <div class="ebtns">${btns}</div>
+  </section>`;
+}
+
 /* ---------------- match over: winner pop-up, shown once per match ---------------- */
 const endSeenLocal = new Set();
 function endSeen(id) { if (endSeenLocal.has(id)) return true; try { return !!localStorage.getItem('flops-end-' + id); } catch { return false; } }
@@ -943,13 +991,28 @@ async function act(a, el, e) {
       el.disabled = true;
       const id = newId('g'), now = Date.now();
       try {
-        await S.api.createGame({ id, p1: S.me, p2: pick, status: 'playing', deals: S.ng.deals, target: S.ng.target, deal: 1, seed: randHex(16), picks: {}, tid: null, createdAt: now, updatedAt: now });
+        await S.api.createGame({ id, p1: S.me, p2: pick, status: 'invited', deals: S.ng.deals, target: S.ng.target, deal: 1, seed: randHex(16), picks: {}, tid: null, createdAt: now, updatedAt: now });
         S.ng.pick = null; S.ng.found = null; S.ng.searching = false; S.form.opp = '';
-        go('g-' + id);
+        toast(`Invite sent to ${want(pick)}`);
+        go('');
       } catch (err) { toast(errMsg(err, "Couldn't start the game. Try again.")); el.disabled = false; }
       return;
     }
     case 'open': return go('g-' + el.dataset.id);
+    case 'accept': case 'decline': case 'cancelinv': {
+      const id = el.dataset.id, g = S.games[id];
+      if (!g || !isInvite(g)) return render();
+      const status = a === 'accept' ? 'playing' : a === 'decline' ? 'declined' : 'cancelled';
+      S.swipeOpen = null;
+      el.disabled = true;
+      try {
+        await S.api.setStatus(id, status);
+        if (a === 'accept') { fx.lock(); return go('g-' + id); }
+        toast(a === 'decline' ? 'Invite declined' : 'Invite cancelled');
+        if (S.route.view === 'game') go(''); else render();
+      } catch (err) { el.disabled = false; toast(errMsg(err, "Couldn't update the invite. Try again.")); render(); }
+      return;
+    }
     case 'delgame': {
       // Removes a finished match from your archive only. Your opponent keeps theirs.
       const id = el.dataset.id;

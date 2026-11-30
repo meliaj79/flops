@@ -350,3 +350,22 @@ body.home .tabbar{position:relative;margin-inline:calc(-1 * max(18px, env(safe-a
 /* Archive: finished games, a shade darker; drag left to Delete */
 .rows.arch .grow-row,.rows.arch .swipe{background:#0893c4}
 .swipe.del .sact{background:var(--navy);box-shadow:-48px 0 0 var(--navy);color:#ff4f7b}
+
+/* Game invites: Accept / Decline in the row */
+.rows.invs .grow-row,.rows.invs .swipe{background:#13b2e6}
+.grow-row.inv{cursor:default}
+.ibtns{display:flex;gap:10px;flex:none}
+.ibtn{width:46px;height:46px;border-radius:50%;border:0;display:grid;place-items:center;color:#fff;box-shadow:0 3px 0 rgba(4,30,48,.35)}
+.ibtn svg{width:24px;height:24px}
+.ibtn.yes{background:var(--go)}
+.ibtn.no{background:var(--red)}
+.ibtn:disabled{opacity:.5}
+
+/* Invite screen (sent, received, declined, cancelled) */
+.pending{display:grid;justify-items:center;gap:10px;text-align:center;padding:40px 8px 24px;max-width:380px;margin:0 auto}
+.pending h2{font-size:26px;margin-top:8px}
+.pending p{margin:0;color:var(--muted);font-weight:700;font-size:16px}
+.pending p b{color:var(--ink)}
+.pgoal{display:flex;align-items:center;gap:8px;background:rgba(4,30,48,.3);border-radius:99px;padding:8px 16px;font-weight:800;margin:6px 0 14px}
+.pgoal svg{width:18px;height:18px;color:var(--accent)}
+.pending .ebtns{width:100%}
