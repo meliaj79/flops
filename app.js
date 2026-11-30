@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=18';
-import { connect } from './backend.js?v=18';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=19';
+import { connect } from './backend.js?v=19';
 
-const VERSION = '1.0.18';
+const VERSION = '1.0.19';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 const S = {
   fb: null, auth: 'loading', authMode: 'login', api: null, me: null, myName: '', myHandle: '', netState: 'loading',
@@ -203,6 +203,7 @@ function render() {
   if (S.swiping) { S.renderLater = true; return; } // don't redraw under a finger mid-drag
   const v = S.route.view;
   if (v !== 'home') S.swipeOpen = null;
+  if (S.endModal && !(currentGame() && currentGame().id === S.endModal)) S.endModal = null;
   let html = '';
   if (v === 'home') html = renderHome();
   else if (v === 'new') html = renderNew();
@@ -271,6 +272,7 @@ function gameRow(g) {
   const diff = T[seat] - T[oseat];
   const lm = g.lastMsg, unseen = lm && lm.uid !== S.me && lm.at > seenAt(g.id);
   const sub = !g.p2 ? 'Waiting for a friend to join'
+    : T.done ? endLine(g, T, seat)
     : st.cls === 'turn' ? `<span class="turn">${st.label}</span>`
     : lm ? esc((lm.uid === S.me ? 'You: ' : '') + lm.text)
     : st.label;
@@ -353,6 +355,18 @@ function endDrag(e) {
 }
 app.addEventListener('pointerup', endDrag);
 app.addEventListener('pointercancel', endDrag);
+/** One line for a finished match in the games list, e.g. "You won · 5 hands played". */
+function endLine(g, T, seat) {
+  const them = want(g[seat === 'p1' ? 'p2' : 'p1']);
+  const who = T.winner === 'draw' ? 'Draw' : T.winner === seat ? 'You won' : `${esc(them)} won`;
+  const how = T.resigned ? (T.resigned === seat ? 'you resigned' : `${esc(them)} resigned`) : esc(endReason(g, T));
+  return `<span class="${T.winner === seat ? 'won' : T.winner === 'draw' ? 'drew' : 'lost'}">${who}</span> · ${how}`;
+}
+/** Why a match ended (not counting resigns). */
+function endReason(g, T) {
+  if (g.target > 0 && Math.max(T.p1, T.p2) >= g.target) return `first to ${g.target} point${g.target === 1 ? "" : "s"}`;
+  return `${T.hist.length} hand${T.hist.length === 1 ? '' : 's'} played`;
+}
 function renderHome() {
   const gear = `<button class="iconbtn" data-act="go" data-to="settings" aria-label="Settings">${ICON.gear}</button>`;
   if (S.api && !S.myHandle) return topBar('Flops') + renderSetup();
@@ -619,7 +633,7 @@ function renderGame(g) {
   const head = `
   <div class="tbar">
     <button class="pillbtn" data-act="go" data-to="" aria-label="Back to home">${ICON.back}</button>
-    <div class="ttl"><div class="vs">${esc(seat ? want(themId) : want(g.p1) + ' vs ' + want(g.p2))}</div><div class="sub">${g.tid ? esc(g.tname || 'Tournament') + ' · ' : ''}${dealLabel(g, k)}${g.local ? ' · practice' : ''}</div></div>
+    <div class="ttl"><div class="vs">${esc(seat ? want(themId) : want(g.p1) + ' vs ' + want(g.p2))}</div><div class="sub">${g.tid ? esc(g.tname || 'Tournament') + ' · ' : ''}${T.done ? 'Match over' : dealLabel(g, k)}${g.local ? ' · practice' : ''}</div></div>
     <div class="tools">${seat && !T.done ? `<button class="iconbtn more" data-act="menu" aria-label="Game options" aria-expanded="${S.menu}">${ICON.more}</button>` : ''}</div>
   </div>
   ${S.menu && seat && !T.done ? `<div class="gmenu" role="menu">
@@ -706,7 +720,47 @@ function renderGame(g) {
   </div>`;
 
   if (T.done && !g.local && g.status !== 'done' && seat && S.api) S.api.markDone(g.id).catch(() => {});
-  return `<div class="table ${result ? 'revealed' : ''}">${head}${oppZone}<div class="boards">${rows}</div>${meZone}${bottom}</div>`;
+  if (T.done && seat) scheduleEnd(g, !!result && !T.resigned);
+  const endPop = T.done && seat && S.endModal === g.id ? renderEnd(g, T, seat, verdict) : '';
+  return `<div class="table ${result ? 'revealed' : ''}">${head}${oppZone}<div class="boards">${rows}</div>${meZone}${bottom}</div>${endPop}`;
+}
+
+/* ---------------- match over: winner pop-up, shown once per match ---------------- */
+const endSeenLocal = new Set();
+function endSeen(id) { if (endSeenLocal.has(id)) return true; try { return !!localStorage.getItem('flops-end-' + id); } catch { return false; } }
+function markEndSeen(id) { endSeenLocal.add(id); if (!id.startsWith('practice-')) try { localStorage.setItem('flops-end-' + id, '1'); } catch {} }
+function scheduleEnd(g, afterReveal) {
+  if (endSeen(g.id) || S.endModal === g.id || S.endPending === g.id) return;
+  S.endPending = g.id;
+  // Give the last deal's cards time to flip over before announcing the winner.
+  setTimeout(() => {
+    if (S.endPending === g.id) S.endPending = null;
+    const cur = currentGame();
+    if (!cur || cur.id !== g.id || endSeen(g.id)) return;
+    const T = matchTotals(cur), seat = seatOf(cur);
+    if (!T.done || !seat) return;
+    S.endModal = g.id;
+    if (T.winner === seat) fx.win(); else if (T.winner !== 'draw') fx.lose();
+    render();
+  }, afterReveal ? 1500 : 250);
+}
+function renderEnd(g, T, seat, verdict) {
+  const opp = seat === 'p1' ? 'p2' : 'p1', themId = g[opp], myId = g[seat];
+  const won = T.winner === seat, draw = T.winner === 'draw';
+  const title = draw ? "It's a draw" : won ? 'You win!' : `${esc(want(themId))} wins`;
+  const how = T.resigned ? esc(verdict.split(' · ')[0]) : `Match over · ${esc(endReason(g, T))}`;
+  const side = (id, pts, me, w) => `<div class="eside ${w ? 'w' : ''}">${avatar(id, 'lg')}<div class="enm">${me ? 'You' : esc(want(id))}</div><div class="epts num">${fmt(pts)}</div>${w ? `<div class="ecrown">${ICON.trophy}</div>` : ''}</div>`;
+  return `<div class="modal endm" data-act="endok">
+    <div class="endcard ${won ? 'won' : draw ? 'drew' : 'lost'}" role="dialog" aria-modal="true" aria-labelledby="endt">
+      <div class="ebadge" aria-hidden="true">${draw ? ICON.cards : won ? ICON.trophy : ICON.flag}</div>
+      <h2 id="endt">${title}</h2>
+      <p class="ehow">${how}</p>
+      <div class="escore">${side(myId, T[seat], true, T.winner === seat)}<div class="edash">–</div>${side(themId, T[opp], false, T.winner === opp)}</div>
+      <div class="ebtns">
+        ${g.local ? '<button class="btn go wide big" data-act="practice-new">PLAY AGAIN</button>' : '<button class="btn go wide big" data-act="endhome">BACK TO GAMES</button>'}
+        <button class="btn ghost wide" data-act="endok">See the cards</button>
+      </div>
+    </div></div>`;
 }
 
 /* ---------------- tournaments ---------------- */
@@ -872,7 +926,7 @@ async function act(a, el, e) {
     case 'go': return go(el.dataset.to || '');
     case 'back': return history.length > 1 ? history.back() : go('');
     case 'practice': startPractice(S.ng.deals, S.ng.target); return go('practice');
-    case 'practice-new': startPractice(S.practice ? S.practice.deals : 5, S.practice ? S.practice.target : 0); render(); return toTop();
+    case 'practice-new': if (S.endModal) markEndSeen(S.endModal); S.endModal = null; startPractice(S.practice ? S.practice.deals : 5, S.practice ? S.practice.target : 0); render(); return toTop();
     case 'newgame': S.ng.modal = 'game'; return render();
     case 'modal': S.ng.modal = el.dataset.m || null; return render();
     case 'gamecontinue': S.ng.modal = null; return S.route.view === 'new' ? render() : go('new');
@@ -894,6 +948,8 @@ async function act(a, el, e) {
       return;
     }
     case 'open': return go('g-' + el.dataset.id);
+    case 'endok': if (S.endModal) markEndSeen(S.endModal); S.endModal = null; return render();
+    case 'endhome': if (S.endModal) markEndSeen(S.endModal); S.endModal = null; return go('');
     case 'opentour': return go('t-' + el.dataset.id);
     case 'chat': return openChat();
     case 'sort': S.sortBy = S.sortBy === 'suit' ? 'rank' : 'suit'; S.menu = false; return render();
@@ -907,6 +963,7 @@ async function act(a, el, e) {
       if (!seat || matchTotals(g).done) return render();
       const them = g.local ? 'The bot' : want(g[seat === 'p1' ? 'p2' : 'p1']);
       if (!confirm(`Resign this match? ${them} will win.`)) return render();
+      markEndSeen(g.id);
       if (g.local) { g.resigned = seat; fx.lose(); return render(); }
       try { await S.api.resign(g.id, seat); fx.lose(); }
       catch (err) { toast(errMsg(err, "Couldn't resign. Try again.")); render(); }
