@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=22';
-import { connect } from './backend.js?v=22';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=23';
+import { connect } from './backend.js?v=23';
 
-const VERSION = '1.0.22';
+const VERSION = '1.0.23';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 const S = {
   hidden: {}, // archived games you deleted (ids)
@@ -15,7 +15,7 @@ const S = {
   form: { name: '', handle: '', opp: '', deals: '5', email: '', pw: '' }, editing: null,
   msgs: {}, csub: null, chatOpen: false, handles: {}, menu: false,
   // New game: who you picked ('bot' or a player id), the goal, search, and which pop-up is open ('game' | 'goal').
-  ng: { pick: null, deals: 5, target: 0, searching: false, found: null, modal: null },
+  ng: { variant: 'classic', pick: null, deals: 5, target: 0, searching: false, found: null, modal: null },
 };
 // Set-a-goal slider stops. 0 means no limit.
 const HANDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 0];
@@ -27,6 +27,17 @@ function goalText(deals, target) {
   return deals + ' hands · ' + target + ' pts';
 }
 /** "Deal 3 of 5", "Deal 3 · first to 20", "Deal 3". */
+/** Game types shown in Select Game. 'classic' games have no variant field. */
+const GAMES = {
+  classic: { name: 'Flops', sub: '10 cards · 5 boards', color: 'var(--go)' },
+  jokers: { name: 'Jokers Wild', sub: 'Flops + 2 wild jokers', color: '#8b5cf6' },
+};
+const variantOf = g => (g && g.variant === 'jokers' ? 'jokers' : 'classic');
+const gameName = g => GAMES[variantOf(g)].name;
+/** "Jokers Wild · " in front of game details (nothing for plain Flops). */
+const variantTag = g => (variantOf(g) === 'jokers' ? 'Jokers Wild · ' : '');
+/** Extra fields saved on a new game for the chosen type. */
+const variantField = v => (v === 'jokers' ? { variant: 'jokers' } : {});
 function dealLabel(g, k) {
   return 'Deal ' + k + (g.deals ? ' of ' + g.deals : '') + (g.target ? ' · first to ' + g.target : '');
 }
@@ -112,14 +123,16 @@ function ago(t) {
 /* ---------------- cards ---------------- */
 function cardHTML(c, cls = '', attrs = '') {
   if (!c) return `<span class="card slot ${cls}" ${attrs}></span>`;
+  if (isJoker(c)) return `<span class="card joker ${cls}" ${attrs} aria-label="Joker, wild"><span class="jr">J<br>O<br>K<br>E<br>R</span><span class="js">★</span></span>`;
   const r = c[0] === 'T' ? '10' : c[0];
   return `<span class="card s-${c[1]} ${cls}" ${attrs} aria-label="${RN[rv(c)]} of ${SUIT_NAMES[c[1]]}"><span class="r">${r}</span><span class="s">${SYM[c[1]]}</span></span>`;
 }
 function sortHand(h) {
-  const a = h.slice();
+  const a = h.filter(c => !isJoker(c));
+  const jokers = h.filter(isJoker).sort(); // jokers always sit on the left
   if (S.sortBy === 'suit') a.sort((x, y) => SUITS.indexOf(x[1]) - SUITS.indexOf(y[1]) || rv(y) - rv(x));
   else a.sort((x, y) => rv(y) - rv(x) || SUITS.indexOf(x[1]) - SUITS.indexOf(y[1]));
-  return a;
+  return jokers.concat(a);
 }
 
 /* ---------------- icons ---------------- */
@@ -282,7 +295,7 @@ function gameRow(g) {
   const diff = T[seat] - T[oseat];
   const lm = g.lastMsg, unseen = lm && lm.uid !== S.me && lm.at > seenAt(g.id);
   const sub = !g.p2 ? 'Waiting for a friend to join'
-    : isInvite(g) ? `Waiting for ${esc(want(opp))} to accept · ${esc(goalText(g.deals, g.target))}`
+    : isInvite(g) ? `Waiting for ${esc(want(opp))} to accept · ${esc(variantTag(g) + goalText(g.deals, g.target))}`
     : g.status === 'declined' ? `<span class="lost">Declined</span> · ${esc(want(opp))} said no`
     : T.done ? endLine(g, T, seat)
     : st.cls === 'turn' ? `<span class="turn">${st.label}</span>`
@@ -291,7 +304,7 @@ function gameRow(g) {
   const tag = g.p2 && !isInvite(g) && !isClosed(g) ? `<span class="tag ${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}">${diff > 0 ? '+' : diff < 0 ? '−' : ''}${fmt(Math.abs(diff))}</span>` : '';
   const row = `<button class="grow-row" data-act="open" data-id="${esc(g.id)}">
     ${avatar(opp, 'lg')}
-    <div class="gi"><div class="t">${esc(opp ? want(opp) : 'Invite link')}</div><div class="s ${unseen ? 'unread' : ''}">${g.tid ? esc(g.tname || 'Tournament') + ' · ' : ''}${sub}</div></div>
+    <div class="gi"><div class="t">${esc(opp ? want(opp) : 'Invite link')}</div><div class="s ${unseen ? 'unread' : ''}">${g.tid ? esc(g.tname || 'Tournament') + ' · ' : ''}${isInvite(g) ? '' : esc(variantTag(g))}${sub}</div></div>
     <div class="gr">${tag}<div class="ago">${ago(g.updatedAt || g.createdAt)}</div></div>
   </button>`;
   // Drag a row left: live matches show Resign, sent invites Cancel, archived ones Delete.
@@ -311,7 +324,7 @@ function inviteRow(g) {
   const id = esc(g.id);
   const row = `<div class="grow-row inv">
     ${avatar(g.p1, 'lg')}
-    <div class="gi"><div class="t">${esc(want(g.p1))}</div><div class="s">${esc(goalText(g.deals, g.target))} · ${ago(g.createdAt)}</div></div>
+    <div class="gi"><div class="t">${esc(want(g.p1))}</div><div class="s">${esc(variantTag(g) + goalText(g.deals, g.target))} · ${ago(g.createdAt)}</div></div>
     <div class="ibtns">
       <button class="ibtn no" data-act="decline" data-id="${id}" aria-label="Decline ${esc(want(g.p1))}'s invite">${ICON.x}</button>
       <button class="ibtn yes" data-act="accept" data-id="${id}" aria-label="Accept ${esc(want(g.p1))}'s invite">${ICON.check}</button>
@@ -504,7 +517,7 @@ function renderNew() {
 
   return `${head}
   <div class="tiles">
-    <button class="tile" data-act="modal" data-m="game"><span class="ti">${ICON.cards}</span><span class="tl">Flops<br><small>(2 players)</small></span><span class="caret">${ICON.caret}</span></button>
+    <button class="tile" data-act="modal" data-m="game"><span class="ti">${ICON.cards}</span><span class="tl">${GAMES[S.ng.variant].name}<br><small>(2 players)</small></span><span class="caret">${ICON.caret}</span></button>
     <button class="tile" data-act="modal" data-m="goal"><span class="ti">${ICON.flag}</span><span class="tl big">${esc(goalText(S.ng.deals, S.ng.target))}</span><span class="caret">${ICON.caret}</span></button>
   </div>
   ${notice() ? `<div class="pad">${notice()}</div>` : ''}
@@ -522,8 +535,8 @@ function renderModal() {
   if (m === 'game') return `<div class="modal" data-act="modal" data-m="">
     <div class="mcard" role="dialog" aria-label="Select game">
       <div class="mhead"><button class="iconbtn" data-act="modal" data-m="" aria-label="Close">${ICON.x}</button><h2>Select Game</h2><span></span></div>
-      <div class="shead">Basic</div>
-      <button class="grow-row sel"><span class="av lg" style="background:var(--go)" aria-hidden="true">${ICON.cards}</span><div class="gi"><div class="t n">Flops</div><div class="s h">Heads up · 10 cards · 5 boards</div></div></button>
+      <div class="shead">Games</div>
+      ${Object.entries(GAMES).map(([v, gm]) => { const on = S.ng.variant === v; return `<button class="grow-row pick" data-act="variant" data-v="${v}" role="radio" aria-checked="${on}"><span class="av lg" style="background:${gm.color}" aria-hidden="true">${v === 'jokers' ? '<span class="jkicon">★</span>' : ICON.cards}</span><div class="gi"><div class="t n">${gm.name}</div><div class="s h">${gm.sub}</div></div>${radio(on)}</button>`; }).join('')}
       <div class="shead">Coming later</div>
       <div class="pad mpad"><div class="small muted">More ways to play will appear here.</div></div>
       <div class="mfoot"><button class="btn go wide big" data-act="gamecontinue">CONTINUE ›</button></div>
@@ -608,6 +621,7 @@ function renderRules(full) {
     <p>Split your 10 cards into <b>five pairs</b>, one pair per board. Each card goes on exactly one board.</p>
     <p>Like Omaha, every board's hand uses <b>exactly two</b> of your cards and <b>exactly three</b> board cards.</p>
     <p>Each board you win is <b>1 point</b>. A tied board gives each player ½. Win all five and you <b>scoop</b>: +2 bonus, 7 points total.</p>
+    <p><b>Jokers Wild</b> is Flops with <b>two jokers</b> shuffled into the deck. A joker in your hand or on a board is wild: it automatically becomes whichever card gives you the <b>best normal poker hand</b>. It can't copy a card that's already in that hand, so there's no five of a kind; the best hand is still a royal flush.</p>
     <p class="muted">To play: tap a board to select it, then tap two cards from your hand. Tap a placed card to take it back. Tap SET when all five boards are filled. Hands are revealed once both players have set.</p>
   </div></section>`;
 }
@@ -627,7 +641,7 @@ function renderGame(g) {
   if (!g.p2) {
     const host = g.p1 === S.me;
     return `${backBar()}<div class="pad stack"><div class="panel">
-      <div class="eyebrow">Invite · ${esc(goalText(g.deals, g.target))}</div>
+      <div class="eyebrow">Invite · ${esc(variantTag(g) + goalText(g.deals, g.target))}</div>
       <h2>${host ? 'Waiting for a friend' : esc(want(g.p1)) + ' wants a game'}</h2>
       ${host ? `<p class="muted" style="margin:0">Send this game's invite link to a friend. When they open it and tap Join, the game starts.</p>
         <button class="btn go wide" data-act="share" data-id="${esc(g.id)}">Share invite link</button>
@@ -637,7 +651,7 @@ function renderGame(g) {
     </div>${renderRules(false)}</div>`;
   }
 
-  const d = dealCards(g.seed, k);
+  const d = dealCards(g.seed, k, g.variant);
   const P = (g.picks || {})['d' + k] || {};
   const locked = seat && P[seat];
   const result = scoreDeal(g, k);
@@ -668,7 +682,7 @@ function renderGame(g) {
   const head = `
   <div class="tbar">
     <button class="pillbtn" data-act="go" data-to="" aria-label="Back to home">${ICON.back}</button>
-    <div class="ttl"><div class="vs">${esc(seat ? want(themId) : want(g.p1) + ' vs ' + want(g.p2))}</div><div class="sub">${g.tid ? esc(g.tname || 'Tournament') + ' · ' : ''}${T.done ? 'Match over' : dealLabel(g, k)}${g.local ? ' · practice' : ''}</div></div>
+    <div class="ttl"><div class="vs">${esc(seat ? want(themId) : want(g.p1) + ' vs ' + want(g.p2))}</div><div class="sub">${g.tid ? esc(g.tname || 'Tournament') + ' · ' : ''}${esc(variantTag(g))}${T.done ? 'Match over' : dealLabel(g, k)}${g.local ? ' · practice' : ''}</div></div>
     <div class="tools">${seat && !T.done ? `<button class="iconbtn more" data-act="menu" aria-label="Game options" aria-expanded="${S.menu}">${ICON.more}</button>` : ''}</div>
   </div>
   ${S.menu && seat && !T.done ? `<div class="gmenu" role="menu">
@@ -763,11 +777,11 @@ function renderGame(g) {
 /* ---------------- invites: nobody can play until the friend accepts ---------------- */
 function renderPending(g) {
   const toMe = g.p2 === S.me, other = toMe ? g.p1 : g.p2, name = esc(want(other));
-  const goal = esc(goalText(g.deals, g.target));
+  const goal = esc(variantTag(g) + goalText(g.deals, g.target));
   let title, text, btns;
   if (g.status === 'cancelled') { title = 'Invite cancelled'; text = toMe ? `${name} cancelled this invite.` : 'You cancelled this invite.'; btns = '<button class="btn go wide big" data-act="go" data-to="">BACK TO GAMES</button>'; }
   else if (g.status === 'declined') { title = 'Invite declined'; text = toMe ? 'You declined this invite.' : `${name} declined your invite.`; btns = '<button class="btn go wide big" data-act="go" data-to="">BACK TO GAMES</button>'; }
-  else if (toMe) { title = 'Game invite'; text = `<b>${name}</b> wants to play Flops with you.`; btns = `<button class="btn go wide big" data-act="accept" data-id="${esc(g.id)}">ACCEPT</button><button class="btn ghost wide" data-act="decline" data-id="${esc(g.id)}">Decline</button>`; }
+  else if (toMe) { title = 'Game invite'; text = `<b>${name}</b> wants to play ${gameName(g)} with you.`; btns = `<button class="btn go wide big" data-act="accept" data-id="${esc(g.id)}">ACCEPT</button><button class="btn ghost wide" data-act="decline" data-id="${esc(g.id)}">Decline</button>`; }
   else { title = 'Invite sent'; text = `Waiting for <b>${name}</b> to accept. The game starts as soon as they do.`; btns = `<button class="btn go wide big" data-act="go" data-to="">BACK TO GAMES</button><button class="btn ghost wide" data-act="cancelinv" data-id="${esc(g.id)}">Cancel invite</button>`; }
   return `${backBar(name)}
   <section class="pending">
@@ -866,11 +880,11 @@ function renderTour(t) {
 }
 
 /* ---------------- practice ---------------- */
-function startPractice(deals = 5, target = 0) {
-  S.practice = { id: 'practice-' + randHex(4), local: true, p1: 'you', p2: 'bot', deals, target, deal: 1, seed: randHex(16), picks: {} };
+function startPractice(deals = 5, target = 0, variant = 'classic') {
+  S.practice = { id: 'practice-' + randHex(4), local: true, p1: 'you', p2: 'bot', deals, target, deal: 1, seed: randHex(16), picks: {}, ...variantField(variant) };
   botMove(S.practice);
 }
-function botMove(g) { const d = dealCards(g.seed, g.deal); g.picks['d' + g.deal] = { p2: botPicks(d.p2, d.boards) }; }
+function botMove(g) { const d = dealCards(g.seed, g.deal, g.variant); g.picks['d' + g.deal] = { p2: botPicks(d.p2, d.boards) }; }
 
 /* ---------------- actions ---------------- */
 const currentGame = () => (S.route.view === 'practice' ? S.practice : S.games[S.route.id]);
@@ -1005,10 +1019,11 @@ async function act(a, el, e) {
   switch (a) {
     case 'go': return go(el.dataset.to || '');
     case 'back': return history.length > 1 ? history.back() : go('');
-    case 'practice': startPractice(S.ng.deals, S.ng.target); return go('practice');
-    case 'practice-new': if (S.endModal) markEndSeen(S.endModal); S.endModal = null; startPractice(S.practice ? S.practice.deals : 5, S.practice ? S.practice.target : 0); render(); return toTop();
+    case 'practice': startPractice(S.ng.deals, S.ng.target, S.ng.variant); return go('practice');
+    case 'practice-new': if (S.endModal) markEndSeen(S.endModal); S.endModal = null; startPractice(S.practice ? S.practice.deals : 5, S.practice ? S.practice.target : 0, variantOf(S.practice)); render(); return toTop();
     case 'newgame': S.ng.modal = 'game'; return render();
     case 'modal': S.ng.modal = el.dataset.m || null; return render();
+    case 'variant': S.ng.variant = GAMES[el.dataset.v] ? el.dataset.v : 'classic'; return render();
     case 'gamecontinue': S.ng.modal = null; return S.route.view === 'new' ? render() : go('new');
     case 'goalok': S.ng.modal = null; return render();
     case 'pick': S.ng.pick = S.ng.pick === el.dataset.id ? null : el.dataset.id; return render();
@@ -1016,12 +1031,12 @@ async function act(a, el, e) {
     case 'create': {
       const pick = S.ng.pick;
       if (!pick) return;
-      if (pick === 'bot') { startPractice(S.ng.deals, S.ng.target); return go('practice'); }
+      if (pick === 'bot') { startPractice(S.ng.deals, S.ng.target, S.ng.variant); return go('practice'); }
       if (!S.api) return;
       el.disabled = true;
       const id = newId('g'), now = Date.now();
       try {
-        await S.api.createGame({ id, p1: S.me, p2: pick, status: 'invited', deals: S.ng.deals, target: S.ng.target, deal: 1, seed: randHex(16), picks: {}, tid: null, createdAt: now, updatedAt: now });
+        await S.api.createGame({ id, p1: S.me, p2: pick, status: 'invited', deals: S.ng.deals, target: S.ng.target, deal: 1, seed: randHex(16), picks: {}, tid: null, createdAt: now, updatedAt: now, ...variantField(S.ng.variant) });
         S.ng.pick = null; S.ng.found = null; S.ng.searching = false; S.form.opp = '';
         toast(`Invite sent to ${want(pick)}`);
         go('');
@@ -1151,7 +1166,7 @@ async function act(a, el, e) {
     const id = newId('g'), now = Date.now();
     el.disabled = true;
     try {
-      await api.createGame({ id, p1: S.me, p2: null, status: 'waiting', deals: S.ng.deals, target: S.ng.target, deal: 1, seed: randHex(16), picks: {}, tid: null, createdAt: now, updatedAt: now });
+      await api.createGame({ id, p1: S.me, p2: null, status: 'waiting', deals: S.ng.deals, target: S.ng.target, deal: 1, seed: randHex(16), picks: {}, tid: null, createdAt: now, updatedAt: now, ...variantField(S.ng.variant) });
       go('g-' + id);
     } catch (err) { toast(errMsg(err, "Couldn't create the invite. Try again.")); el.disabled = false; }
     return;
