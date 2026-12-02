@@ -9,6 +9,8 @@ export async function connect() {
   fb.initializeApp(firebaseConfig);
   const auth = fb.auth();
   const db = fb.firestore();
+  // Keep a copy of your games and profile on the phone, so the app opens with them even on a weak connection.
+  try { await db.enablePersistence({ synchronizeTabs: true }); } catch (err) { console.warn('No offline cache:', err.code || err); }
 
   return {
     /** cb(user or null) whenever someone logs in or out. */
@@ -43,9 +45,13 @@ function makeBackend(db, auth, me, fb) {
     me,
 
     /* ---- profile: display name + unique @username ---- */
+    /** Your profile, or {} only when the server confirms you haven't made one yet.
+        Throws when it can't be checked (e.g. no connection), so a slow start never looks like a new account. */
     async myProfile() {
       const s = await db.doc('players/' + me).get();
-      return s.exists ? s.data() : {};
+      if (s.exists) return s.data();
+      if (s.metadata.fromCache) throw new Error('profile not reachable');
+      return {};
     },
     /** Claim a username and save your name in one go. Resolves 'ok' or 'taken'. */
     claimHandle(handle, name) {
@@ -54,7 +60,7 @@ function makeBackend(db, auth, me, fb) {
         const s = await tx.get(ref);
         if (s.exists && s.data().uid !== me) return 'taken';
         if (!s.exists) tx.set(ref, { uid: me, at: now() });
-        tx.set(db.doc('players/' + me), { name, username: handle, updatedAt: now() });
+        tx.set(db.doc('players/' + me), { name, username: handle, updatedAt: now() }, { merge: true });
         nameCache[me] = name;
         return 'ok';
       });
