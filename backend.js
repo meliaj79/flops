@@ -105,8 +105,10 @@ function makeBackend(db, auth, me, fb) {
     /* ---- live lists ---- */
     /** Your games: two queries (you as p1, you as p2). next(which, map, fromCache). */
     watchMyGames(next, error) {
+      // includeMetadataChanges: also hear the server's "your saved copy is right" confirmation,
+      // which carries no new data; without it the app can't tell it's connected when nothing changed.
       const q = seat => db.collection('games').where(seat, '==', me).limit(200)
-        .onSnapshot(s => next(seat === 'p1' ? 'g1' : 'g2', toMap(s), s.metadata.fromCache), error);
+        .onSnapshot({ includeMetadataChanges: true }, s => next(seat === 'p1' ? 'g1' : 'g2', toMap(s), s.metadata.fromCache), error);
       const offs = [q('p1'), q('p2')];
       return () => offs.forEach(f => f());
     },
