@@ -375,3 +375,9 @@ body.home .tabbar{position:relative;margin-inline:calc(-1 * max(18px, env(safe-a
 .invnote svg{flex:none;width:30px;height:30px;color:var(--accent)}
 .invnote b{color:var(--tie)}
 .topbar + .invnote{margin:16px 0 0}
+
+/* Jokers Wild: the joker card */
+.card.joker{color:#7c3aed;background:linear-gradient(160deg,#fff 55%,#f1e9ff)}
+.card.joker .jr{position:absolute;top:6%;left:9%;font-weight:900;font-size:calc(var(--cw, 44px) * .15);line-height:1.02;text-align:center}
+.card.joker .js{position:absolute;inset:0;display:grid;place-items:center;padding-left:14%;font-size:calc(var(--cw, 44px) * .56);color:#f59e0b;text-shadow:0 1px 0 #b45309}
+.jkicon{font-size:30px;color:#fde68a;line-height:1}

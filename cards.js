@@ -9,8 +9,36 @@ export const RN = { 2: 'Two', 3: 'Three', 4: 'Four', 5: 'Five', 6: 'Six', 7: 'Se
 const plural = r => (r === 6 ? 'Sixes' : RN[r] + 's');
 export const rv = c => RANKS.indexOf(c[0]) + 2;
 
+/* ---------- Jokers Wild: two jokers ('X1', 'X2') that become the best possible card ---------- */
+export const isJoker = c => !!c && c[0] === 'X';
+const wildCache = new Map();
+/** Best standard hand when some cards are jokers. A joker becomes any card not already in the hand,
+    so the best result is still a normal poker hand (no five of a kind). */
+function evalWild(cs) {
+  const real = cs.filter(c => !isJoker(c)), w = cs.length - real.length;
+  const key = real.slice().sort().join('') + '|' + w;
+  if (wildCache.has(key)) return wildCache.get(key);
+  const used = new Set(real);
+  // Suits only matter for flushes: offer the flush suit (when all real cards share one) plus enough other suits per rank.
+  const suits = new Set(real.map(c => c[1]));
+  const fs = suits.size === 1 ? [...suits][0] : null;
+  const cands = [];
+  for (const r of RANKS) {
+    if (fs && !used.has(r + fs)) cands.push(r + fs);
+    let n = 0;
+    for (const s of SUITS) if (s !== fs && !used.has(r + s) && n < w) { cands.push(r + s); n++; }
+  }
+  let best = null;
+  const take = v => { if (!best || cmp(v, best) > 0) best = v; };
+  if (w === 1) for (const a of cands) take(eval5(real.concat(a)));
+  else for (let i = 0; i < cands.length; i++) for (let j = i + 1; j < cands.length; j++) take(eval5(real.concat(cands[i], cands[j])));
+  wildCache.set(key, best);
+  return best;
+}
+
 /** Rank a 5-card hand. Returns an array; compare two with cmp(). */
 export function eval5(cs) {
+  if (cs.some(isJoker)) return evalWild(cs);
   const rs = cs.map(rv).sort((a, b) => b - a);
   const flush = cs.every(c => c[1] === cs[0][1]);
   const cnt = {};
@@ -83,15 +111,18 @@ function sfc32(a, b, c, d) {
   };
 }
 const dealCache = {};
-/** Deal k of a game: 10 cards each, then five 5-card boards, no burns (45 of 52 cards). */
-export function dealCards(seed, k) {
-  const key = seed + ':' + k;
+/** Deal k of a game: 10 cards each, then five 5-card boards, no burns (45 of 52 cards).
+    Jokers Wild (variant 'jokers') shuffles two jokers into the deck (45 of 54). */
+export function dealCards(seed, k, variant) {
+  const jw = variant === 'jokers';
+  const key = seed + ':' + k + (jw ? ':j' : '');
   if (dealCache[key]) return dealCache[key];
   const h = hashSeed(key);
   const rnd = sfc32(h(), h(), h(), h());
   const deck = [];
   for (const r of RANKS) for (const s of SUITS) deck.push(r + s);
-  for (let i = 51; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+  if (jw) deck.push('X1', 'X2');
+  for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
   return (dealCache[key] = {
     p1: deck.slice(0, 10),
     p2: deck.slice(10, 20),
@@ -110,7 +141,7 @@ export const TIE_SPLIT = 0.5;
 export function scoreDeal(g, k) {
   const P = g.picks && g.picks['d' + k];
   if (!P || !P.p1 || !P.p2) return null;
-  const d = dealCards(g.seed, k);
+  const d = dealCards(g.seed, k, g.variant);
   const boards = d.boards.map((b, i) => {
     const a = bestOmaha(P.p1.slice(i * 2, i * 2 + 2), b);
     const c = bestOmaha(P.p2.slice(i * 2, i * 2 + 2), b);
