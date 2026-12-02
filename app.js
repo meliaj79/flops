@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=27';
-import { connect } from './backend.js?v=27';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=29';
+import { connect } from './backend.js?v=29';
 
-const VERSION = '1.0.27';
+const VERSION = '1.0.29';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -503,6 +503,7 @@ function renderSetup() {
       <div class="small muted">3 to 15 characters: lowercase letters, numbers or _. It can't be changed later.</div>
       <button class="btn go wide" type="submit">Let's play</button>
     </form>
+    <button class="linkbtn" data-act="logout">Log out</button>
   </section>`;
 }
 
@@ -1001,7 +1002,13 @@ app.addEventListener('submit', async e => {
     if (!HANDLE_RE.test(handle)) return toast('Usernames are 3 to 15 lowercase letters, numbers or _.');
     busy(true);
     try {
-      const r = await api.claimHandle(handle, name);
+      let r;
+      try { r = await api.claimHandle(handle, name); }
+      catch (err) { // an old login pass can still say "not verified": renew it and try once more
+        if (!err || err.code !== 'permission-denied') throw err;
+        await S.fb.freshToken(true);
+        r = await api.claimHandle(handle, name);
+      }
       if (r === 'taken') { busy(false); return toast('@' + handle + ' is taken. Try another.'); }
       S.myName = name; S.myHandle = handle; S.names[S.me] = name;
       try { localStorage.setItem('flops-name', name); localStorage.setItem('flops-prof-' + S.me, JSON.stringify({ name, username: handle, hidden: S.hidden })); } catch {}
@@ -1345,9 +1352,10 @@ async function boot() {
   try { fb = await connect(); } catch (err) { console.error(err); S.netState = 'error'; return render(); }
   if (!fb) { S.netState = 'off'; return render(); }
   S.fb = fb;
-  fb.onUser(user => {
+  fb.onUser(async user => {
     if (!user) { S.auth = 'out'; return render(); }
     if (!user.emailVerified) { S.auth = 'verify'; return render(); }
+    await fb.freshToken().catch(() => {}); // offline: carry on, the database will catch up
     startOnline();
   });
 }
@@ -1444,5 +1452,10 @@ function applyUpdate() {
 }
 checkUpdate();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+// Back from the email app on the "Check your email" screen: if the link was tapped, carry on without asking.
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || S.auth !== 'verify' || !S.fb) return;
+  try { if (await S.fb.checkVerified()) startOnline(); } catch {}
+});
 // Keep "5m ago" labels fresh on the home screen.
 setInterval(() => { if (S.route.view === 'home' && !document.hidden) render(); }, 60000);

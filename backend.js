@@ -29,6 +29,13 @@ export async function connect() {
       await auth.currentUser.getIdToken(true); // refresh so the database sees the verified email
       return true;
     },
+    /** The login pass the database reads says whether the email is verified, and it's only renewed hourly.
+        If the account is verified but the pass still says it isn't (verified while the app was closed), renew it now. */
+    async freshToken(force) {
+      const u = auth.currentUser;
+      if (!u) return;
+      if (force || !(await u.getIdTokenResult()).claims.email_verified) await u.getIdToken(true);
+    },
     signOut: () => auth.signOut(),
     email: () => (auth.currentUser && auth.currentUser.email) || '',
     /** The game backend for the logged-in, verified player. */
