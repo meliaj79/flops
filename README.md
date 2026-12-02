@@ -8,7 +8,7 @@ Heads-up, five-board Omaha for your phone. Play friends live from their own devi
 - **Five boards** of five cards are dealt face up from the same deck, one below another, no burns.
 - Split your 10 cards into **five pairs**, one pair per board. A card can only be used once.
 - As in Omaha, each board's hand uses **exactly two** of your cards and **exactly three** board cards.
-- Each board won is **1 point**. A tied board is ½ each. Winning all five boards (a **scoop**) adds a **+2 bonus**, so 7 points.
+- Each board won is **1 point**. A tied board is 0.5 each. Winning all five boards (a **scoop**) adds a **+2 bonus**, so 7 points.
 - Both players lock in their boards, then everything is revealed and scored.
 
 ## Project layout
@@ -54,7 +54,7 @@ Open the site, create an account, verify your email, choose a name and @username
 - **New game:** tap **NEW GAME**, choose the game, then pick an opponent: someone you've played recently, a friend found with 🔍 by @username, or the practice bot. Tap the flag box to **set a goal**: a number of hands, a points target, or both (whichever comes first). Then tap **Create**. You can also **invite with a link**.
 - **At the table:** tap a board, then tap two cards from your hand. Tap a placed card to take it back. Tap **SET** when all five boards are filled.
 - **Chat:** in an online match, tap the green speech bubble to message your opponent.
-- **Tourneys:** create a tournament; players tap **Join**, and the host taps **Start**. Every player gets one match against every other player. Standings rank by match wins (draw = ½), then board-point difference.
+- **Tourneys:** create a tournament; players tap **Join**, and the host taps **Start**. Every player gets one match against every other player. Standings rank by match wins (draw = 0.5), then board-point difference.
 - **Settings** (gear icon): vibration (Android), sound effects, four-color deck, change your name, how to play, delete account.
 - On a phone, use *Add to Home Screen* so Flops opens like an app.
 
