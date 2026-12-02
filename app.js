@@ -135,7 +135,7 @@ const SUIT_PATH = {
   c: 'M12 1.8a4.7 4.7 0 0 0-4.1 7A4.7 4.7 0 1 0 11 17c-.2 2.1-1 3.6-2.6 5.3h7.2C14 20.6 13.2 19.1 13 17a4.7 4.7 0 1 0 3.1-8.2A4.7 4.7 0 0 0 12 1.8z',
 };
 // The Q is drawn too: a tall oval with a tail that flicks out to the right.
-const Q_SVG = '<svg class="q" viewBox="0 0 74 104" aria-hidden="true"><rect x="9" y="8" width="42" height="75" rx="21"/><path d="M28 68 C 37 73, 41 84, 46 90 C 50 94, 55 95, 61 92"/></svg>';
+const Q_SVG = '<svg class="q" viewBox="0 0 74 89" aria-hidden="true"><rect x="9" y="8" width="42" height="60" rx="21"/><path d="M28 53 C 37 58, 41 69, 46 75 C 50 79, 55 80, 61 77"/></svg>';
 function cardHTML(c, cls = '', attrs = '') {
   if (!c) return `<span class="card slot ${cls}" ${attrs}></span>`;
   if (isJoker(c)) return `<span class="card joker ${cls}" ${attrs} aria-label="Joker, wild"><span class="jr">J<br>O<br>K<br>E<br>R</span><span class="js">★</span></span>`;
