@@ -180,7 +180,7 @@ export function matchTotals(g) {
   return { p1, p2, hist, done, winner, resigned };
 }
 
-export const fmt = n => (Math.round(n * 2) / 2).toString().replace('.5', '½');
+export const fmt = n => (Math.round(n * 2) / 2).toString(); // halves show as .5, e.g. 3.5
 
 /* ---------- practice bot: tries 500 random splits, keeps the strongest ---------- */
 export function botPicks(hand, boards) {

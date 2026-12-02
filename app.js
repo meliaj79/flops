@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=23';
-import { connect } from './backend.js?v=23';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=24';
+import { connect } from './backend.js?v=24';
 
-const VERSION = '1.0.23';
+const VERSION = '1.0.24';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 const S = {
   hidden: {}, // archived games you deleted (ids)
@@ -620,7 +620,7 @@ function renderRules(full) {
     <p>Two players. Each gets <b>10 hole cards</b> that only they can see. Then <b>five boards</b> of five cards each are dealt face up from the same deck, no burns.</p>
     <p>Split your 10 cards into <b>five pairs</b>, one pair per board. Each card goes on exactly one board.</p>
     <p>Like Omaha, every board's hand uses <b>exactly two</b> of your cards and <b>exactly three</b> board cards.</p>
-    <p>Each board you win is <b>1 point</b>. A tied board gives each player ½. Win all five and you <b>scoop</b>: +2 bonus, 7 points total.</p>
+    <p>Each board you win is <b>1 point</b>. A tied board gives each player 0.5. Win all five and you <b>scoop</b>: +2 bonus, 7 points total.</p>
     <p><b>Jokers Wild</b> is Flops with <b>two jokers</b> shuffled into the deck. A joker in your hand or on a board is wild: it automatically becomes whichever card gives you the <b>best normal poker hand</b>. It can't copy a card that's already in that hand, so there's no five of a kind; the best hand is still a royal flush.</p>
     <p class="muted">To play: tap a board to select it, then tap two cards from your hand. Tap a placed card to take it back. Tap SET when all five boards are filled. Hands are revealed once both players have set.</p>
   </div></section>`;
@@ -706,7 +706,7 @@ function renderGame(g) {
       const mv = mySeat === 'p2' ? br.c : br.a, ov = mySeat === 'p2' ? br.a : br.c;
       const myPair = P[mySeat].slice(i * 2, i * 2 + 2), opPair = P[opSeat].slice(i * 2, i * 2 + 2);
       const iw = br.w === mySeat, ow = br.w === opSeat;
-      const tag = br.w === 'tie' ? '<span class="res t" title="Tied">½</span>' : iw ? `<span class="res w" title="${meLabel} won">W</span>` : `<span class="res l" title="${themLabel} won">L</span>`;
+      const tag = br.w === 'tie' ? '<span class="res t" title="Tied">T</span>' : iw ? `<span class="res w" title="${meLabel} won">W</span>` : `<span class="res l" title="${themLabel} won">L</span>`;
       return `<div class="brow rev">
         <div class="bn">${tag}</div>
         <div class="pair">${opPair.map(c => cardHTML(c, 'flip')).join('')}</div>${boardCards}<div class="pair mine">${myPair.map(c => cardHTML(c, 'flip')).join('')}</div>
@@ -873,7 +873,7 @@ function renderTour(t) {
     <section class="panel"><div class="eyebrow">Standings</div><div class="tablewrap"><table>
       <thead><tr><th>#</th><th>Player</th><th class="n">P</th><th class="n">W</th><th class="n">D</th><th class="n">L</th><th class="n">Pts</th><th class="n">+/−</th></tr></thead>
       <tbody>${rows.map((r, i) => `<tr><td class="num">${i + 1}</td><td>${esc(want(r.id))}</td><td class="n">${r.pl}</td><td class="n">${r.w}</td><td class="n">${r.d}</td><td class="n">${r.l}</td><td class="n">${fmt(r.pts)}</td><td class="n">${r.pts - r.ag >= 0 ? '+' : ''}${fmt(r.pts - r.ag)}</td></tr>`).join('')}</tbody>
-    </table></div><div class="small muted">Ranked by match wins (draw = ½), then board-point difference.</div></section>
+    </table></div><div class="small muted">Ranked by match wins (draw = 0.5), then board-point difference.</div></section>
     ${mine.length ? `<section class="stack" style="gap:10px"><div class="eyebrow">Your matches</div><div class="list">${mine.map(gi).join('')}</div></section>` : ''}
     ${others.length ? `<section class="stack" style="gap:10px"><div class="eyebrow">Other matches</div><div class="list">${others.map(gi).join('')}</div></section>` : ''}
   </div>`;
