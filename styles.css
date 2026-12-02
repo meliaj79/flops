@@ -105,8 +105,13 @@ body.tabs .wrap{padding-bottom:calc(96px + env(safe-area-inset-bottom, 0px))}
 
 /* cards: rank top-left, suit bottom-right */
 .card{width:var(--cw, 44px);aspect-ratio:5/7;border-radius:calc(var(--cw, 44px) * .12);background:var(--card);box-shadow:0 1px 2px rgba(0,30,50,.25);position:relative;flex:none;line-height:1;padding:0;max-width:100%;display:block}
-.card .r{position:absolute;top:7%;left:10%;font-weight:900;font-size:calc(var(--cw, 44px) * .46);letter-spacing:-.05em}
-.card .s{position:absolute;bottom:5%;right:8%;font-size:calc(var(--cw, 44px) * .4)}
+/* Face: big rank top left reaching to just above the middle, same-size suit bottom right, soft grey fade. */
+.card:not(.slot):not(.back):not(.joker){background:linear-gradient(180deg,var(--card) 0%,var(--card) 40%,#e9edf0 100%);box-shadow:0 1px 2px rgba(0,30,50,.3),inset 0 0 0 1px rgba(0,0,0,.1)}
+.card .r{position:absolute;top:2%;left:7%;font-weight:800;font-size:calc(var(--cw, 44px) * .78);letter-spacing:-.04em;line-height:1}
+.card .r.ten{transform:scaleX(.72);transform-origin:left top;letter-spacing:-.08em}
+.card .q{position:absolute;top:calc(var(--cw, 44px) * .085);left:11%;width:calc(var(--cw, 44px) * .535);overflow:visible;fill:none;stroke:currentColor;stroke-linecap:round}
+.card .q rect{stroke-width:16}.card .q path{stroke-width:15.5}
+.card .s{position:absolute;bottom:5%;right:6%;width:52%;height:auto;fill:currentColor}
 .card.s-s,.card.s-c{color:var(--black)} .card.s-h,.card.s-d{color:var(--red)}
 .four-color .card.s-d{color:#1d6fe0} .four-color .card.s-c{color:#16924f}
 .card.slot{background:rgba(0,40,60,.12);box-shadow:inset 0 0 0 1px rgba(0,30,50,.35)}

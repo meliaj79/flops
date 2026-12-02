@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=29';
-import { connect } from './backend.js?v=29';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=30';
+import { connect } from './backend.js?v=30';
 
-const VERSION = '1.0.29';
+const VERSION = '1.0.30';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -127,11 +127,21 @@ function ago(t) {
 }
 
 /* ---------------- cards ---------------- */
+/* Suits are drawn shapes (not text symbols) so all four come out exactly the same size on every phone. */
+const SUIT_PATH = {
+  h: 'M12 21.4l-1.4-1.3C5.4 15.4 2 12.3 2 8.5 2 5.4 4.4 3 7.5 3c1.7 0 3.4.8 4.5 2.1C13.1 3.8 14.8 3 16.5 3 19.6 3 22 5.4 22 8.5c0 3.8-3.4 6.9-8.6 11.6z',
+  d: 'M12 1.5l8 10.5-8 10.5-8-10.5z',
+  s: 'M12 1.5C9.2 5.6 3 9.2 3 13.8a4.6 4.6 0 0 0 7.9 3.2c-.2 2-1 3.6-2.6 5.3h7.4c-1.6-1.7-2.4-3.3-2.6-5.3A4.6 4.6 0 0 0 21 13.8c0-4.6-6.2-8.2-9-12.3z',
+  c: 'M12 1.8a4.7 4.7 0 0 0-4.1 7A4.7 4.7 0 1 0 11 17c-.2 2.1-1 3.6-2.6 5.3h7.2C14 20.6 13.2 19.1 13 17a4.7 4.7 0 1 0 3.1-8.2A4.7 4.7 0 0 0 12 1.8z',
+};
+// The Q is drawn too: a tall oval with a tail that flicks out to the right.
+const Q_SVG = '<svg class="q" viewBox="0 0 74 104" aria-hidden="true"><rect x="9" y="8" width="42" height="75" rx="21"/><path d="M28 68 C 37 73, 41 84, 46 90 C 50 94, 55 95, 61 92"/></svg>';
 function cardHTML(c, cls = '', attrs = '') {
   if (!c) return `<span class="card slot ${cls}" ${attrs}></span>`;
   if (isJoker(c)) return `<span class="card joker ${cls}" ${attrs} aria-label="Joker, wild"><span class="jr">J<br>O<br>K<br>E<br>R</span><span class="js">★</span></span>`;
   const r = c[0] === 'T' ? '10' : c[0];
-  return `<span class="card s-${c[1]} ${cls}" ${attrs} aria-label="${RN[rv(c)]} of ${SUIT_NAMES[c[1]]}"><span class="r">${r}</span><span class="s">${SYM[c[1]]}</span></span>`;
+  const rank = r === 'Q' ? Q_SVG : `<span class="r${r === '10' ? ' ten' : ''}" aria-hidden="true">${r}</span>`;
+  return `<span class="card s-${c[1]} ${cls}" ${attrs} aria-label="${RN[rv(c)]} of ${SUIT_NAMES[c[1]]}">${rank}<svg class="s" viewBox="0 0 24 24" aria-hidden="true"><path d="${SUIT_PATH[c[1]]}"/></svg></span>`;
 }
 function sortHand(h) {
   const a = h.filter(c => !isJoker(c));
