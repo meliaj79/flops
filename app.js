@@ -1,10 +1,13 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=24';
-import { connect } from './backend.js?v=24';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=25';
+import { connect } from './backend.js?v=25';
 
-const VERSION = '1.0.24';
+const VERSION = '1.0.25';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
+/** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
+    set to true for the App Store / Google Play release. Links already sent can still be joined. */
+const INVITE_LINKS = false;
 const S = {
   hidden: {}, // archived games you deleted (ids)
   fb: null, auth: 'loading', authMode: 'login', api: null, me: null, myName: '', myHandle: '', netState: 'loading',
@@ -526,7 +529,7 @@ function renderNew() {
   ${on ? `<div class="listhead">Recently Played</div><div class="rows">${recent.length ? recent.slice(0, 10).map(id => playerRow(id, want(id), handleOf(id))).join('') : `<div class="pad"><div class="empty">No one yet. Tap 🔍 to find a friend by @username, or invite them with a link below.</div></div>`}</div>` : ''}
   <div class="listhead">Suggested Players</div>
   <div class="rows">${playerRow('bot', 'House bot (Practice)', 'Plays on your phone, no account needed')}</div>
-  ${on ? `<div class="listhead">Invite a Friend</div><div class="rows"><button class="grow-row" data-act="invite"><span class="av lg" style="background:rgba(255,255,255,.2)" aria-hidden="true">${ICON.share}</span><div class="gi"><div class="t n">Invite with a link</div><div class="s h">Send a link by text or WhatsApp</div></div></button></div>` : ''}
+  ${on && INVITE_LINKS ? `<div class="listhead">Invite a Friend</div><div class="rows"><button class="grow-row" data-act="invite"><span class="av lg" style="background:rgba(255,255,255,.2)" aria-hidden="true">${ICON.share}</span><div class="gi"><div class="t n">Invite with a link</div><div class="s h">Send a link by text or WhatsApp</div></div></button></div>` : ''}
   ${renderModal()}`;
 }
 /** Pop-ups for the new game flow: choose the game type, or set the goal. */
@@ -643,8 +646,8 @@ function renderGame(g) {
     return `${backBar()}<div class="pad stack"><div class="panel">
       <div class="eyebrow">Invite · ${esc(variantTag(g) + goalText(g.deals, g.target))}</div>
       <h2>${host ? 'Waiting for a friend' : esc(want(g.p1)) + ' wants a game'}</h2>
-      ${host ? `<p class="muted" style="margin:0">Send this game's invite link to a friend. When they open it and tap Join, the game starts.</p>
-        <button class="btn go wide" data-act="share" data-id="${esc(g.id)}">Share invite link</button>
+      ${host ? (INVITE_LINKS ? `<p class="muted" style="margin:0">Send this game's invite link to a friend. When they open it and tap Join, the game starts.</p>
+        <button class="btn go wide" data-act="share" data-id="${esc(g.id)}">Share invite link</button>` : `<p class="muted" style="margin:0">Invite links are turned off during testing. Cancel this game and invite your friend by @username from New game instead.</p>`) + `
         <button class="btn ghost wide" data-act="cancel" data-id="${esc(g.id)}">Cancel this game</button>`
       : online() ? `<button class="btn go wide" data-act="join" data-id="${esc(g.id)}">Join game</button>`
       : `<p class="muted" style="margin:0">${S.api ? 'Pick a username on the home screen first, then open this link again.' : 'Online play isn\'t available right now.'}</p>`}
@@ -1163,6 +1166,7 @@ async function act(a, el, e) {
   if (!api) return;
 
   if (a === 'invite') {
+    if (!INVITE_LINKS) return;
     const id = newId('g'), now = Date.now();
     el.disabled = true;
     try {
