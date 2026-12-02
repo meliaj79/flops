@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=25';
-import { connect } from './backend.js?v=25';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=26';
+import { connect } from './backend.js?v=26';
 
-const VERSION = '1.0.25';
+const VERSION = '1.0.26';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -416,7 +416,7 @@ function renderHome() {
   const gear = `<button class="iconbtn" data-act="go" data-to="settings" aria-label="Settings">${ICON.gear}</button>`;
   if (S.api && !S.myHandle) return topBar('Flops') + renderSetup();
   const head = topBar(esc(S.myName || 'Flops'), gear);
-  const mine = Object.values(S.games).filter(g => g.p1 === S.me || g.p2 === S.me);
+  const mine = Object.values(S.games).filter(g => (g.p1 === S.me || g.p2 === S.me) && (INVITE_LINKS || g.p2));
   const turnFirst = (a, b) => (myTurnState(b).cls === 'turn') - (myTurnState(a).cls === 'turn') || (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
   // Invites to you sit on top; cancelled invites (and ones you declined) disappear.
   const invites = mine.filter(g => isInvite(g) && g.p2 === S.me).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
@@ -641,6 +641,11 @@ function renderGame(g) {
   const myTot = seat === 'p2' ? T.p2 : T.p1, opTot = seat === 'p2' ? T.p1 : T.p2;
   const themId = seat ? g[opp] : g.p2;
 
+  if (!g.p2 && !INVITE_LINKS) return `${backBar()}<div class="pad stack"><div class="panel">
+      <h2>Link not available</h2>
+      <p class="muted" style="margin:0">Invite links are turned off at the moment. Ask your friend to invite you by your @username instead.</p>
+      <button class="btn go wide" data-act="go" data-to="">BACK TO GAMES</button>
+    </div></div>`;
   if (!g.p2) {
     const host = g.p1 === S.me;
     return `${backBar()}<div class="pad stack"><div class="panel">
@@ -900,6 +905,7 @@ const inviteUrl = id => location.origin + location.pathname + '#g-' + id + (S.my
 const INV_KEY = 'flops-invite';
 function rememberInvite(id, from) { try { localStorage.setItem(INV_KEY, JSON.stringify({ id, from: from || '', at: Date.now() })); } catch {} }
 function pendingInvite() {
+  if (!INVITE_LINKS) return null;
   try { const v = JSON.parse(localStorage.getItem(INV_KEY) || 'null'); if (v && v.id && Date.now() - v.at < 7 * 864e5) return v; } catch {}
   return null;
 }
@@ -1274,7 +1280,21 @@ chatForm.addEventListener('submit', async e => {
 
 /* ---------------- data wiring ---------------- */
 // Your games come from two live queries (you as p1, you as p2), plus tournament games and any single match you open by link.
-function mergeGames() { S.games = Object.assign({}, ...Object.values(S.tgames), S.gx, S.g1, S.g2); }
+function mergeGames() {
+  S.games = Object.assign({}, ...Object.values(S.tgames), S.gx, S.g1, S.g2);
+  if (!INVITE_LINKS) clearLinkGames();
+}
+/** While invite links are off, delete your own link games nobody has joined (made before links were turned off). */
+const clearedLinks = new Set();
+function clearLinkGames() {
+  if (!S.api) return;
+  for (const g of Object.values(S.games)) {
+    if (g.p1 === S.me && !g.p2 && !g.tid && !clearedLinks.has(g.id)) {
+      clearedLinks.add(g.id);
+      S.api.deleteGame(g.id).catch(() => {});
+    }
+  }
+}
 
 function subscribeTour(id) {
   if (!S.api) return;
@@ -1305,7 +1325,7 @@ async function boot() {
   if (location.hash && !/^#[gt]-/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
   S.route = parseRoute();
   try { S.form.name = localStorage.getItem('flops-name') || ''; } catch {}
-  if (S.route.view === 'game') {
+  if (S.route.view === 'game' && INVITE_LINKS) {
     rememberInvite(S.route.id, S.route.from);
     if (!S.form.name) S.authMode = 'signup'; // new on this phone: start on Create account
   }
