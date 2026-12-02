@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=28';
-import { connect } from './backend.js?v=28';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=29';
+import { connect } from './backend.js?v=29';
 
-const VERSION = '1.0.28';
+const VERSION = '1.0.29';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -47,6 +47,9 @@ function dealLabel(g, k) {
 const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const online = () => !!(S.api && S.myHandle);
+/** Logged in, the server confirmed there's no profile yet: show Create username. */
+const needsSetup = () => !!(S.api && S.profileIn && !S.myHandle);
+const profileWait = () => !!(S.api && !S.profileIn);
 
 function toast(msg) {
   const t = document.getElementById('toast');
@@ -190,7 +193,7 @@ function splashReady() {
   if (!S.updateChecked) return false;                                // an update would reload: keep covering
   if (['error', 'off'].includes(S.netState)) return true;           // no connection: show the message
   if (S.auth === 'out' || S.auth === 'verify') return true;         // login screens
-  if (S.auth === 'in') return !!S.api && (S.profileIn && (S.gamesIn || !S.myHandle)); // home with your games
+  if (S.auth === 'in') return !!S.api && (S.profileIn && (S.gamesIn || !S.myHandle) || S.netState === 'slow'); // home with your games
   return false;
 }
 function hideSplash(force, now) {
@@ -236,8 +239,9 @@ function render() {
   // Online but not logged in (or email not verified yet): show the account screens. Practice and rules stay open.
   const gated = S.fb && S.auth !== 'in' && !['practice', 'rules'].includes(v);
   if (gated) html = renderAuth();
-  else if (S.api && !S.myHandle && v === 'game') html = topBar('Flops') + inviteNote(true) + renderSetup();
-  const tabs = TABS.includes(v) && !gated && !(S.api && !S.myHandle);
+  else if (profileWait()) html = renderProfileWait();
+  else if (needsSetup() && v === 'game') html = topBar('Flops') + inviteNote(true) + renderSetup();
+  const tabs = TABS.includes(v) && !gated && !needsSetup() && !profileWait();
 
   // Keep focus and caret if a live update re-renders while someone is typing.
   const f = document.activeElement, fid = f && f.id && app.contains(f) ? f.id : null;
@@ -288,6 +292,7 @@ function myTurnState(g) {
 /* ---------------- home ---------------- */
 function notice() {
   if (S.netState === 'off') return `<div class="note">Online play isn't set up yet (add your Firebase config in <b>firebase-config.js</b>). Practice mode works.</div>`;
+  if (S.netState === 'error' && S.api) return `<div class="note">Lost connection to the game server. Reconnecting…</div>`;
   if (S.netState === 'error') return `<div class="note">Couldn't connect to the game server. Check your connection and reload. Practice mode still works.</div>`;
   if (S.netState === 'slow') return `<div class="note">Can't reach the game server yet. Games may be out of date.</div>`;
   return '';
@@ -414,7 +419,7 @@ function endReason(g, T) {
 }
 function renderHome() {
   const gear = `<button class="iconbtn" data-act="go" data-to="settings" aria-label="Settings">${ICON.gear}</button>`;
-  if (S.api && !S.myHandle) return topBar('Flops') + renderSetup();
+  if (needsSetup()) return topBar('Flops') + renderSetup();
   const head = topBar(esc(S.myName || 'Flops'), gear);
   const mine = Object.values(S.games).filter(g => (g.p1 === S.me || g.p2 === S.me) && (INVITE_LINKS || g.p2));
   const turnFirst = (a, b) => (myTurnState(b).cls === 'turn') - (myTurnState(a).cls === 'turn') || (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
@@ -484,6 +489,11 @@ const AUTH_ERRORS = {
 };
 const authErr = (e, fallback) => AUTH_ERRORS[e && e.code] || fallback;
 
+/** Still checking your profile with the server (never mistake this for a new account). */
+function renderProfileWait() {
+  const msg = S.netState === 'slow' || S.netState === 'error' ? "Can't reach the game server yet. Check your connection; Flops will keep trying." : 'Loading your account…';
+  return `${topBar('Flops')}<div class="pad"><div class="empty">${msg}</div></div>`;
+}
 function renderSetup() {
   return `<section class="pad stack">
     <div><h2>Welcome to Flops</h2><p class="muted">Pick a name and a unique @username. Friends type your username to start a game with you.</p></div>
@@ -1001,7 +1011,7 @@ app.addEventListener('submit', async e => {
       }
       if (r === 'taken') { busy(false); return toast('@' + handle + ' is taken. Try another.'); }
       S.myName = name; S.myHandle = handle; S.names[S.me] = name;
-      try { localStorage.setItem('flops-name', name); } catch {}
+      try { localStorage.setItem('flops-name', name); localStorage.setItem('flops-prof-' + S.me, JSON.stringify({ name, username: handle, hidden: S.hidden })); } catch {}
       if (!resumeInvite()) render();
     } catch (err) { busy(false); toast(errMsg(err, "Couldn't save. Try again.")); }
     return;
@@ -1356,23 +1366,62 @@ async function startOnline() {
   started = true;
   S.auth = 'in';
   const api = S.api = S.fb.backend(); S.me = api.me;
-  const prof = await api.myProfile().catch(() => ({}));
-  S.myName = prof.name || ''; S.myHandle = prof.username || '';
-  S.hidden = { ...(prof.hidden || {}) };
-  S.profileIn = true;
-  if (S.myName) { S.names[S.me] = S.myName; S.form.name = S.myName; }
+  // Show the profile saved on this phone straight away; the server copy replaces it when it arrives.
+  const saved = readJSON('flops-prof-' + S.me);
+  if (saved && saved.username) applyProfile(saved);
+  render();
+  loadProfile(api);
 
   const slow = setTimeout(() => { if (S.netState === 'loading') { S.netState = 'slow'; render(); } }, 10000);
-  api.watchMyGames((which, m, fromCache) => {
-    if (!fromCache) { clearTimeout(slow); S.netState = 'ok'; }
-    S.gamesIn = true; S[which] = m; mergeGames(); render();
-  }, err => { console.error(err); clearTimeout(slow); S.netState = 'error'; render(); });
+  watchGames(() => clearTimeout(slow));
   api.watchTours(m => { S.tours = m; render(); }, () => {});
   if (S.route.view === 'tour') subscribeTour(S.route.id);
   syncGameSub();
   syncChat();
-  if (!resumeInvite()) render(); // a link opened before signing up: go back to it
 }
+function readJSON(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } }
+function applyProfile(prof) {
+  S.myName = prof.name || ''; S.myHandle = prof.username || '';
+  S.hidden = { ...(prof.hidden || {}), ...S.hidden };
+  S.profileIn = true;
+  if (S.myName) { S.names[S.me] = S.myName; S.form.name = S.myName; }
+}
+/** Ask the server for your profile, retrying until it answers (a dropped connection is not "no username"). */
+let profTimer = null;
+async function loadProfile(api, tries = 0) {
+  if (S.api !== api) return;
+  clearTimeout(profTimer); profTimer = null;
+  try {
+    const prof = await api.myProfile();
+    applyProfile(prof);
+    try { localStorage.setItem('flops-prof-' + S.me, JSON.stringify({ name: S.myName, username: S.myHandle, hidden: S.hidden })); } catch {}
+    if (!resumeInvite()) render(); // a link opened before signing up: go back to it
+  } catch (err) {
+    console.warn('Profile not loaded yet', err);
+    if (tries >= 2 && !S.profileIn && S.netState === 'loading') { S.netState = 'slow'; render(); }
+    profTimer = setTimeout(() => loadProfile(api, tries + 1), Math.min(15000, 1000 * 2 ** tries));
+  }
+}
+/** Your games list. If the connection drops it reconnects by itself instead of staying empty. */
+let gamesOff = null, gamesRetry = 0;
+function watchGames(onLive) {
+  if (gamesOff) gamesOff();
+  gamesOff = S.api.watchMyGames((which, m, fromCache) => {
+    if (!fromCache) { onLive && onLive(); gamesRetry = 0; S.netState = 'ok'; }
+    S.gamesIn = true; S[which] = m; mergeGames(); render();
+  }, err => {
+    console.error(err); onLive && onLive();
+    S.netState = 'error'; render();
+    if (gamesOff) { gamesOff(); gamesOff = null; }
+    setTimeout(() => { if (!gamesOff && S.api) watchGames(); }, Math.min(30000, 2000 * 2 ** gamesRetry++));
+  });
+}
+// Back in the app after a while: if the games list gave up, start it again now.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !S.api) return;
+  if (!gamesOff || S.netState === 'error') { gamesRetry = 0; watchGames(); }
+  if (profTimer) loadProfile(S.api); // was waiting to retry: try now
+});
 boot();
 
 /* ---------------- self-update ----------------
