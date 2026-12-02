@@ -781,7 +781,7 @@ function renderPending(g) {
   let title, text, btns;
   if (g.status === 'cancelled') { title = 'Invite cancelled'; text = toMe ? `${name} cancelled this invite.` : 'You cancelled this invite.'; btns = '<button class="btn go wide big" data-act="go" data-to="">BACK TO GAMES</button>'; }
   else if (g.status === 'declined') { title = 'Invite declined'; text = toMe ? 'You declined this invite.' : `${name} declined your invite.`; btns = '<button class="btn go wide big" data-act="go" data-to="">BACK TO GAMES</button>'; }
-  else if (toMe) { title = 'Game invite'; text = `<b>${name}</b> wants to play Flops with you.`; btns = `<button class="btn go wide big" data-act="accept" data-id="${esc(g.id)}">ACCEPT</button><button class="btn ghost wide" data-act="decline" data-id="${esc(g.id)}">Decline</button>`; }
+  else if (toMe) { title = 'Game invite'; text = `<b>${name}</b> wants to play ${gameName(g)} with you.`; btns = `<button class="btn go wide big" data-act="accept" data-id="${esc(g.id)}">ACCEPT</button><button class="btn ghost wide" data-act="decline" data-id="${esc(g.id)}">Decline</button>`; }
   else { title = 'Invite sent'; text = `Waiting for <b>${name}</b> to accept. The game starts as soon as they do.`; btns = `<button class="btn go wide big" data-act="go" data-to="">BACK TO GAMES</button><button class="btn ghost wide" data-act="cancelinv" data-id="${esc(g.id)}">Cancel invite</button>`; }
   return `${backBar(name)}
   <section class="pending">
