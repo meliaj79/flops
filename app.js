@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=32';
-import { connect } from './backend.js?v=32';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=33';
+import { connect } from './backend.js?v=33';
 
-const VERSION = '1.0.32';
+const VERSION = '1.0.33';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -767,9 +767,9 @@ function renderGame(g) {
   <div class="tbar">
     <button class="pillbtn" data-act="go" data-to="" aria-label="Back to home">${ICON.back}</button>
     <div class="ttl"><div class="vs">${esc(seat ? want(themId) : want(g.p1) + ' vs ' + want(g.p2))}</div><div class="sub">${g.tid ? esc(g.tname || 'Tournament') + ' · ' : ''}${esc(variantTag(g))}${T.done ? 'Match over' : dealLabel(g, k)}${g.local ? ' · practice' : ''}</div></div>
-    <div class="tools">${seat && !T.done ? `<button class="iconbtn more" data-act="menu" aria-label="Game options" aria-expanded="${S.menu}">${ICON.more}</button>` : ''}</div>
+    <div class="tools">${peek ? `<button class="jumpnow" data-act="peeknow" aria-label="Back to deal ${live}">Deal ${live} ›</button>` : seat && !T.done ? `<button class="iconbtn more" data-act="menu" aria-label="Game options" aria-expanded="${S.menu}">${ICON.more}</button>` : ''}</div>
   </div>
-  ${S.menu && seat && !T.done ? `<div class="gmenu" role="menu">
+  ${S.menu && seat && !T.done && !peek ? `<div class="gmenu" role="menu">
     <button role="menuitem" class="danger" data-act="resign">Resign</button>
   </div>` : ''}`;
 
@@ -855,9 +855,8 @@ function renderGame(g) {
   if (Tall.done && !g.local && g.status !== 'done' && seat && S.api) S.api.markDone(g.id).catch(() => {});
   if (Tall.done && seat && !peek) scheduleEnd(g, !!result && !Tall.resigned);
   const endPop = Tall.done && seat && S.endModal === g.id && !peek ? renderEnd(g, Tall, seat, verdict) : '';
-  const jump = peek ? `<button class="jumpnow" data-act="peeknow">Back to Deal ${live} ›</button>` : '';
   const slide = S.slideFrom ? ' slidein-' + S.slideFrom : ''; S.slideFrom = null;
-  return `<div class="table ${result ? 'revealed' : ''}${slide}" data-gid="${esc(g.id)}" data-k="${k}" data-live="${live}">${head}${oppZone}<div class="boards">${rows}</div>${meZone}${bottom}${jump}</div>${endPop}`;
+  return `<div class="table ${result ? 'revealed' : ''}${slide}" data-gid="${esc(g.id)}" data-k="${k}" data-live="${live}">${head}${oppZone}<div class="boards">${rows}</div>${meZone}${bottom}</div>${endPop}`;
 }
 
 /* ---------------- invites: nobody can play until the friend accepts ---------------- */
