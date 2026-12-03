@@ -388,13 +388,13 @@ body.home .tabbar{position:relative;margin-inline:calc(-1 * max(18px, env(safe-a
 .jkicon{font-size:30px;color:#fde68a;line-height:1}
 
 /* Swiping between deals: the screen under the top bar follows your finger, then the next deal slides in. */
-.table.gdrag > :not(.tbar):not(.gmenu):not(.jumpnow),.table.gsnap > :not(.tbar):not(.gmenu):not(.jumpnow){transform:translateX(var(--gdx, 0px))}
-.table.gsnap > :not(.tbar):not(.gmenu):not(.jumpnow){transition:transform .2s ease}
-.table.slidein-left > :not(.tbar):not(.gmenu):not(.jumpnow){animation:dealInL .22s ease-out}
-.table.slidein-right > :not(.tbar):not(.gmenu):not(.jumpnow){animation:dealInR .22s ease-out}
+.table.gdrag > :not(.tbar):not(.gmenu),.table.gsnap > :not(.tbar):not(.gmenu){transform:translateX(var(--gdx, 0px))}
+.table.gsnap > :not(.tbar):not(.gmenu){transition:transform .2s ease}
+.table.slidein-left > :not(.tbar):not(.gmenu){animation:dealInL .22s ease-out}
+.table.slidein-right > :not(.tbar):not(.gmenu){animation:dealInR .22s ease-out}
 @keyframes dealInL{from{transform:translateX(-35%);opacity:.2}to{transform:none;opacity:1}}
 @keyframes dealInR{from{transform:translateX(35%);opacity:.2}to{transform:none;opacity:1}}
 .table{touch-action:pan-y}
-.jumpnow{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom, 0px) + 18px);z-index:5;border:0;background:var(--go);color:#fff;font:inherit;font-weight:900;font-size:16px;border-radius:999px;padding:12px 22px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.35),0 3px 0 #1f8e48}
-.jumpnow:active{transform:translateX(-50%) translateY(2px)}
+.jumpnow{justify-self:end;border:0;background:var(--go);color:#fff;font:inherit;font-weight:900;font-size:15px;border-radius:999px;padding:8px 14px;white-space:nowrap;box-shadow:0 3px 0 #1f8e48}
+.jumpnow:active{transform:translateY(2px);box-shadow:0 1px 0 #1f8e48}
 @media (prefers-reduced-motion: reduce){.table.slidein-left > *,.table.slidein-right > *{animation:none}}
