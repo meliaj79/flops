@@ -115,7 +115,8 @@ body.tabs .wrap{padding-bottom:calc(96px + env(safe-area-inset-bottom, 0px))}
 .card.s-s,.card.s-c{color:var(--black)} .card.s-h,.card.s-d{color:var(--red)}
 .four-color .card.s-d{color:#1d6fe0} .four-color .card.s-c{color:#16924f}
 .card.slot{background:rgba(0,40,60,.12);box-shadow:inset 0 0 0 1px rgba(0,30,50,.35)}
-.card.back{background:var(--navy);box-shadow:inset 0 0 0 2px rgba(255,255,255,.12)}
+/* Card back: navy diamond lattice inside a white border (drawn as one scalable SVG). */
+.card.back{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 50 70' preserveAspectRatio='none'%3E%3CclipPath id='c'%3E%3Crect x='3.5' y='3.5' width='43' height='63' rx='3.5'/%3E%3C/clipPath%3E%3Crect width='50' height='70' rx='6' fill='%23fff'/%3E%3Crect x='3.5' y='3.5' width='43' height='63' rx='3.5' fill='%230b2a3d'/%3E%3Cpath clip-path='url(%23c)' stroke='%232e7fa6' stroke-width='1.6' d='M-80 0L-10 70M-10 0L-80 70M-73 0L-3 70M-3 0L-73 70M-66 0L4 70M4 0L-66 70M-59 0L11 70M11 0L-59 70M-52 0L18 70M18 0L-52 70M-45 0L25 70M25 0L-45 70M-38 0L32 70M32 0L-38 70M-31 0L39 70M39 0L-31 70M-24 0L46 70M46 0L-24 70M-17 0L53 70M53 0L-17 70M-10 0L60 70M60 0L-10 70M-3 0L67 70M67 0L-3 70M4 0L74 70M74 0L4 70M11 0L81 70M81 0L11 70M18 0L88 70M88 0L18 70M25 0L95 70M95 0L25 70M32 0L102 70M102 0L32 70M39 0L109 70M109 0L39 70M46 0L116 70M116 0L46 70M53 0L123 70M123 0L53 70M60 0L130 70M130 0L60 70M67 0L137 70M137 0L67 70M74 0L144 70M144 0L74 70'/%3E%3Crect x='3.5' y='3.5' width='43' height='63' rx='3.5' fill='none' stroke='%239be3ff' stroke-width='.8'/%3E%3C/svg%3E") center/100% 100% no-repeat;box-shadow:0 1px 2px rgba(0,30,50,.35)}
 .card.used{opacity:.25}
 
 /* match table */
