@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=35';
-import { connect } from './backend.js?v=35';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=36';
+import { connect } from './backend.js?v=36';
 
-const VERSION = '1.0.35';
+const VERSION = '1.0.36';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -37,6 +37,8 @@ const GAMES = {
   fog: { name: 'Fog of War', sub: 'Turn + River Hidden', color: '#4f6b80' },
 };
 const variantOf = g => (g && GAMES[g.variant] && g.variant !== 'classic' ? g.variant : 'classic');
+/** Big 2 (coming soon): three cards fanned like a hand, the front one a 2 of spades. */
+const BIG2_ICON = '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><g transform="rotate(-22 9 13)"><rect x="3" y="4.5" width="10" height="15" rx="2" fill="#fff" opacity=".4"/></g><g transform="rotate(-6 11 12)"><rect x="5.5" y="4" width="10" height="15" rx="2" fill="#fff" opacity=".65"/></g><g transform="rotate(10 15 12)"><rect x="9.5" y="4" width="10" height="15" rx="2" fill="#fff"/><text x="12.3" y="9.9" text-anchor="middle" font-family="Nunito, sans-serif" font-weight="900" font-size="5.6" fill="#0b2a3d">2</text><path d="M12 7.2c1.6 1.6 3 2.6 3 3.9a1.6 1.6 0 0 1-2.6 1.2l.5 1.9h-1.8l.5-1.9A1.6 1.6 0 0 1 9 11.1c0-1.3 1.4-2.3 3-3.9z" fill="#0b2a3d" transform="translate(6.6 6.3) scale(.7)"/></g></svg>';
 const FOG_ICON = '<svg class="fogicon" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path fill="#fff" d="M7 18.5a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.5 1.6A3.7 3.7 0 0 1 17.5 18.5z"/></svg>';
 /** Fog of War: the last 2 cards of every board stay face down until the reveal. */
 const FOG_SHOWN = 3;
@@ -617,8 +619,8 @@ function renderModal() {
       <div class="mhead"><button class="iconbtn" data-act="modal" data-m="" aria-label="Close">${ICON.x}</button><h2>Select Game</h2><span></span></div>
       <div class="shead">Games</div>
       ${Object.entries(GAMES).map(([v, gm]) => { const on = S.ng.variant === v; return `<button class="grow-row pick" data-act="variant" data-v="${v}" role="radio" aria-checked="${on}"><span class="av lg" style="background:${gm.color}" aria-hidden="true">${v === 'jokers' ? '<span class="jkicon">★</span>' : v === 'fog' ? FOG_ICON : ICON.cards}</span><div class="gi"><div class="t n">${gm.name}</div><div class="s h">${gm.sub}</div></div>${radio(on)}</button>`; }).join('')}
-      <div class="shead">Coming later</div>
-      <div class="pad mpad"><div class="small muted">More ways to play will appear here.</div></div>
+      <div class="shead">Coming soon</div>
+      <div class="grow-row soon" aria-label="Big 2, coming soon"><span class="av lg" style="background:#e8365d" aria-hidden="true">${BIG2_ICON}</span><div class="gi"><div class="t n">Big 2</div><div class="s h">Shed your cards · 2s are high</div></div></div>
       <div class="mfoot"><button class="btn go wide big" data-act="gamecontinue">CONTINUE ›</button></div>
     </div></div>`;
   if (m === 'goal') {
