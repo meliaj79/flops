@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=34';
-import { connect } from './backend.js?v=34';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=35';
+import { connect } from './backend.js?v=35';
 
-const VERSION = '1.0.34';
+const VERSION = '1.0.35';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -34,13 +34,18 @@ function goalText(deals, target) {
 const GAMES = {
   classic: { name: 'Flops', sub: '10 cards · 5 boards', color: 'var(--go)' },
   jokers: { name: 'Jokers Wild', sub: 'Flops + 2 wild jokers', color: '#8b5cf6' },
+  fog: { name: 'Fog of War', sub: 'Flops with 2 hidden cards', color: '#4f6b80' },
 };
-const variantOf = g => (g && g.variant === 'jokers' ? 'jokers' : 'classic');
+const variantOf = g => (g && GAMES[g.variant] && g.variant !== 'classic' ? g.variant : 'classic');
+const FOG_ICON = '<svg class="fogicon" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path fill="#fff" d="M7 18.5a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.5 1.6A3.7 3.7 0 0 1 17.5 18.5z"/></svg>';
+/** Fog of War: the last 2 cards of every board stay face down until the reveal. */
+const FOG_SHOWN = 3;
+const isFog = g => variantOf(g) === 'fog';
 const gameName = g => GAMES[variantOf(g)].name;
 /** "Jokers Wild · " in front of game details (nothing for plain Flops). */
-const variantTag = g => (variantOf(g) === 'jokers' ? 'Jokers Wild · ' : '');
+const variantTag = g => (variantOf(g) === 'classic' ? '' : GAMES[variantOf(g)].name + ' · ');
 /** Extra fields saved on a new game for the chosen type. */
-const variantField = v => (v === 'jokers' ? { variant: 'jokers' } : {});
+const variantField = v => (GAMES[v] && v !== 'classic' ? { variant: v } : {});
 function dealLabel(g, k) {
   return 'Deal ' + k + (g.deals ? ' of ' + g.deals : '') + (g.target ? ' · first to ' + g.target : '');
 }
@@ -611,7 +616,7 @@ function renderModal() {
     <div class="mcard" role="dialog" aria-label="Select game">
       <div class="mhead"><button class="iconbtn" data-act="modal" data-m="" aria-label="Close">${ICON.x}</button><h2>Select Game</h2><span></span></div>
       <div class="shead">Games</div>
-      ${Object.entries(GAMES).map(([v, gm]) => { const on = S.ng.variant === v; return `<button class="grow-row pick" data-act="variant" data-v="${v}" role="radio" aria-checked="${on}"><span class="av lg" style="background:${gm.color}" aria-hidden="true">${v === 'jokers' ? '<span class="jkicon">★</span>' : ICON.cards}</span><div class="gi"><div class="t n">${gm.name}</div><div class="s h">${gm.sub}</div></div>${radio(on)}</button>`; }).join('')}
+      ${Object.entries(GAMES).map(([v, gm]) => { const on = S.ng.variant === v; return `<button class="grow-row pick" data-act="variant" data-v="${v}" role="radio" aria-checked="${on}"><span class="av lg" style="background:${gm.color}" aria-hidden="true">${v === 'jokers' ? '<span class="jkicon">★</span>' : v === 'fog' ? FOG_ICON : ICON.cards}</span><div class="gi"><div class="t n">${gm.name}</div><div class="s h">${gm.sub}</div></div>${radio(on)}</button>`; }).join('')}
       <div class="shead">Coming later</div>
       <div class="pad mpad"><div class="small muted">More ways to play will appear here.</div></div>
       <div class="mfoot"><button class="btn go wide big" data-act="gamecontinue">CONTINUE ›</button></div>
@@ -697,6 +702,7 @@ function renderRules(full) {
     <p>Like Omaha, every board's hand uses <b>exactly two</b> of your cards and <b>exactly three</b> board cards.</p>
     <p>Each board you win is <b>1 point</b>. A tied board gives each player 0.5. Win all five and you <b>scoop</b>: +2 bonus, 7 points total.</p>
     <p><b>Jokers Wild</b> is Flops with <b>two jokers</b> shuffled into the deck. A joker in your hand or on a board is wild: it automatically becomes whichever card gives you the <b>best normal poker hand</b>. It can't copy a card that's already in that hand, so there's no five of a kind; the best hand is still a royal flush.</p>
+    <p><b>Fog of War</b> is Flops where only the <b>first three cards</b> of each board are face up. The last two stay <b>face down</b> until both players have set, then flip over and the boards are scored as normal.</p>
     <p class="muted">To play: tap a board to select it, then tap two cards from your hand. Tap a placed card to take it back. Tap SET when all five boards are filled. Hands are revealed once both players have set.</p>
   </div></section>`;
 }
@@ -784,7 +790,9 @@ function renderGame(g) {
 
   // Five boards. While playing: board, then your pair. At reveal: their pair, board, your pair.
   const rows = d.boards.map((b, i) => {
-    const boardCards = `<div class="bc">${b.map(c => cardHTML(c)).join('')}</div>`;
+    // Fog of War hides the last 2 board cards until the reveal, then flips them over.
+    const fog = isFog(g);
+    const boardCards = `<div class="bc">${b.map((c, j) => (fog && j >= FOG_SHOWN ? (result ? cardHTML(c, 'flip') : '<span class="card back" aria-label="Hidden card"></span>') : cardHTML(c))).join('')}</div>`;
     if (result) {
       const br = result.boards[i];
       const mv = mySeat === 'p2' ? br.c : br.a, ov = mySeat === 'p2' ? br.a : br.c;
@@ -798,7 +806,7 @@ function renderGame(g) {
     }
     if (seat) {
       const mine = [draft[i * 2], draft[i * 2 + 1]];
-      const preview = mine[0] && mine[1] ? handName(bestOmaha(mine, b)) : '';
+      const preview = mine[0] && mine[1] ? handName(bestOmaha(mine, fog ? b.slice(0, FOG_SHOWN) : b)) : '';
       const isActive = editing && i === active;
       const slots = mine.map((c, j) => (c ? cardHTML(c, '', locked ? '' : `role="button" tabindex="0" data-act="unplace" data-slot="${i * 2 + j}" aria-label="Take back"`) : cardHTML(null))).join('');
       return `<div class="brow ${isActive ? 'active' : ''}" ${locked ? '' : `role="button" tabindex="0" data-act="board" data-b="${i}" aria-label="Board ${i + 1}"`}>
@@ -969,7 +977,12 @@ function startPractice(deals = 5, target = 0, variant = 'classic') {
   S.practice = { id: 'practice-' + randHex(4), local: true, p1: 'you', p2: 'bot', deals, target, deal: 1, seed: randHex(16), picks: {}, ...variantField(variant) };
   botMove(S.practice);
 }
-function botMove(g) { const d = dealCards(g.seed, g.deal, g.variant); g.picks['d' + g.deal] = { p2: botPicks(d.p2, d.boards) }; }
+function botMove(g) {
+  const d = dealCards(g.seed, g.deal, g.variant);
+  // In Fog of War the bot only sees what you see: the first 3 cards of each board.
+  const seen = isFog(g) ? d.boards.map(b => b.slice(0, FOG_SHOWN)) : d.boards;
+  g.picks['d' + g.deal] = { p2: botPicks(d.p2, seen) };
+}
 
 /* ---------------- actions ---------------- */
 const currentGame = () => (S.route.view === 'practice' ? S.practice : S.games[S.route.id]);
