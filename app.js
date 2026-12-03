@@ -34,7 +34,7 @@ function goalText(deals, target) {
 const GAMES = {
   classic: { name: 'Flops', sub: '10 cards · 5 boards', color: 'var(--go)' },
   jokers: { name: 'Jokers Wild', sub: 'Flops + 2 wild jokers', color: '#8b5cf6' },
-  fog: { name: 'Fog of War', sub: 'Flops with 2 hidden cards', color: '#4f6b80' },
+  fog: { name: 'Fog of War', sub: 'Turn + River Hidden', color: '#4f6b80' },
 };
 const variantOf = g => (g && GAMES[g.variant] && g.variant !== 'classic' ? g.variant : 'classic');
 const FOG_ICON = '<svg class="fogicon" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path fill="#fff" d="M7 18.5a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.5 1.6A3.7 3.7 0 0 1 17.5 18.5z"/></svg>';
