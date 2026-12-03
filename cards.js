@@ -69,12 +69,14 @@ export function cmp(a, b) {
   return 0;
 }
 
-/** Omaha rule: exactly two hole cards plus exactly three board cards. */
+/** Omaha rule: exactly two hole cards plus exactly three board cards.
+    The board can be shorter than five (Fog of War judges a hand on the 3 visible cards). */
 export function bestOmaha(hole, board) {
   let best = null;
-  for (let i = 0; i < 5; i++)
-    for (let j = i + 1; j < 5; j++)
-      for (let k = j + 1; k < 5; k++) {
+  const n = board.length;
+  for (let i = 0; i < n; i++)
+    for (let j = i + 1; j < n; j++)
+      for (let k = j + 1; k < n; k++) {
         const v = eval5([hole[0], hole[1], board[i], board[j], board[k]]);
         if (!best || cmp(v, best) > 0) best = v;
       }
