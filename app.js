@@ -1,9 +1,9 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=31';
-import { connect } from './backend.js?v=31';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=32';
+import { connect } from './backend.js?v=32';
 
-const VERSION = '1.0.31';
+const VERSION = '1.0.32';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -185,7 +185,7 @@ function parseRoute() {
 function go(hash) { if (location.hash === '#' + hash || (!hash && !location.hash)) onRoute(); else location.hash = hash; }
 function onRoute() {
   S.route = parseRoute();
-  S.editing = null; S.ng.modal = null; S.menu = false;
+  S.editing = null; S.ng.modal = null; S.menu = false; S.peek = null;
   if (S.tsub && !(S.route.view === 'tour' && S.route.id === S.tsub.id)) { S.tsub.off(); S.tsub = null; }
   if (S.route.view === 'tour' && !S.tsub) subscribeTour(S.route.id);
   if (S.route.view === 'practice' && !S.practice) startPractice();
@@ -415,6 +415,57 @@ function endDrag(e) {
 }
 app.addEventListener('pointerup', endDrag);
 app.addEventListener('pointercancel', endDrag);
+
+/* Swipe the game screen sideways to look at earlier deals (right) and come back (left). */
+let gdrag = null, gswallow = false;
+app.addEventListener('pointerdown', e => {
+  if (e.button || drag || gdrag) return;
+  const tb = e.target.closest('.table');
+  if (!tb || e.target.closest('.tbar, .gmenu, .endm, .jumpnow')) return;
+  gdrag = { tb, id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, mode: null, v: 0, t: e.timeStamp, lx: e.clientX, k: +tb.dataset.k, live: +tb.dataset.live };
+});
+app.addEventListener('pointermove', e => {
+  const d = gdrag;
+  if (!d || e.pointerId !== d.id) return;
+  const dx = e.clientX - d.x, dy = e.clientY - d.y;
+  if (!d.mode) {
+    if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+    d.mode = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y';
+    if (d.mode === 'y') return;
+    S.swiping = true;
+    d.tb.classList.add('gdrag');
+    try { d.tb.setPointerCapture(e.pointerId); } catch {}
+  }
+  if (d.mode !== 'x') return;
+  const can = dx > 0 ? d.k > 1 : d.k < d.live; // is there a deal that way?
+  d.dx = can ? dx : dx / 4; // rubber band at either end
+  const dt = e.timeStamp - d.t;
+  if (dt > 0) { d.v = (e.clientX - d.lx) / dt; d.t = e.timeStamp; d.lx = e.clientX; }
+  d.tb.style.setProperty('--gdx', d.dx + 'px');
+});
+function endDealSwipe(e) {
+  const d = gdrag;
+  if (!d || e.pointerId !== d.id) return;
+  gdrag = null;
+  if (d.mode !== 'x') return;
+  gswallow = true; setTimeout(() => { gswallow = false; }, 0);
+  S.swiping = false; S.renderLater = false;
+  const back = d.dx > 0;
+  const go = e.type !== 'pointercancel' && (back ? d.k > 1 : d.k < d.live) &&
+    (Math.abs(d.dx) > Math.min(90, innerWidth * 0.25) || (Math.abs(d.v) > 0.45 && Math.abs(d.dx) > 24 && (d.v > 0) === back));
+  if (!go) { // not far enough: spring back
+    d.tb.classList.add('gsnap'); d.tb.classList.remove('gdrag'); d.tb.style.setProperty('--gdx', '0px');
+    setTimeout(() => render(), 200);
+    return;
+  }
+  const k = back ? d.k - 1 : d.k + 1;
+  S.peek = k < d.live ? { id: d.tb.dataset.gid, k } : null;
+  S.slideFrom = back ? 'left' : 'right';
+  buzz(6);
+  render();
+}
+app.addEventListener('pointerup', endDealSwipe);
+app.addEventListener('pointercancel', endDealSwipe);
 /** One line for a finished match in the games list, e.g. "You won · 5 hands played". */
 function endLine(g, T, seat) {
   const them = want(g[seat === 'p1' ? 'p2' : 'p1']);
@@ -657,8 +708,12 @@ function renderGame(g) {
   if (!g) return renderMissing('match');
   const seat = seatOf(g);
   const opp = seat === 'p2' ? 'p1' : 'p2';
-  const k = g.deal || 1;
-  const T = matchTotals(g);
+  // Swiping right shows earlier deals exactly as they were revealed; the deal in play stays as you left it.
+  const live = g.deal || 1;
+  const peek = S.peek && S.peek.id === g.id && S.peek.k >= 1 && S.peek.k < live ? S.peek.k : 0;
+  const k = peek || live;
+  const Tall = matchTotals(g);
+  const T = peek ? matchTotals({ ...g, deal: k, resigned: null }) : Tall; // scores as they stood after that deal
   const myTot = seat === 'p2' ? T.p2 : T.p1, opTot = seat === 'p2' ? T.p1 : T.p2;
   const themId = seat ? g[opp] : g.p2;
 
@@ -684,7 +739,7 @@ function renderGame(g) {
   const P = (g.picks || {})['d' + k] || {};
   const locked = seat && P[seat];
   const result = scoreDeal(g, k);
-  if (result && seat && !S.revealed.has(g.id + ':' + k)) {
+  if (result && seat && !peek && !S.revealed.has(g.id + ':' + k)) {
     S.revealed.add(g.id + ':' + k);
     if (P[seat] && Date.now() - (g.updatedAt || 0) < 60000 || g.local) (result[seat] >= result[seat === 'p1' ? 'p2' : 'p1'] ? fx.win : fx.lose)();
   }
@@ -702,7 +757,7 @@ function renderGame(g) {
   const over = !!T.resigned;
   const editing = seat && !locked && !result && !over;
   // Who won, in words
-  const verdict = !T.done ? '' : T.resigned
+  const verdict = !Tall.done ? '' : peek ? '' : T.resigned
     ? (seat ? (T.resigned === seat ? `You resigned · ${want(themId)} wins` : `${want(themId)} resigned · You win!`) : `${want(g[T.resigned])} resigned · ${want(g[T.winner])} wins`)
     : T.winner === 'draw' ? 'Match drawn'
     : seat ? (T.winner === seat ? 'You win the match' : `${want(themId)} wins the match`) : `${want(g[T.winner])} wins`;
@@ -771,7 +826,7 @@ function renderGame(g) {
       ${scoopMe ? `<div class="scoop">${seat ? 'You' : 'P1'} scooped all five boards · +2</div>` : scoopThem ? `<div class="scoop">${seat ? 'They' : 'P2'} scooped all five boards · +2</div>` : ''}
       ${T.done ? `<div class="verdict">${esc(verdict)}</div>` : ''}${hist}
     </div>`;
-    goBtn = T.done ? doneBtn : seat ? `<button class="round go" data-act="next" aria-label="Deal ${k + 1}">NEXT</button>` : '';
+    goBtn = peek ? '' : T.done ? doneBtn : seat ? `<button class="round go" data-act="next" aria-label="Deal ${k + 1}">NEXT</button>` : '';
   } else if (over) {
     hint = T.resigned === mySeat ? 'Resigned' : 'Wins';
     bottom = `<div class="summary"><div class="verdict">${esc(verdict)}</div>${T.hist.length ? `<div class="sub num">Final score ${fmt(myTot)} – ${fmt(opTot)}</div>` : ''}</div>`;
@@ -797,10 +852,12 @@ function renderGame(g) {
     ${chatBtn}${tools}${goBtn}
   </div>`;
 
-  if (T.done && !g.local && g.status !== 'done' && seat && S.api) S.api.markDone(g.id).catch(() => {});
-  if (T.done && seat) scheduleEnd(g, !!result && !T.resigned);
-  const endPop = T.done && seat && S.endModal === g.id ? renderEnd(g, T, seat, verdict) : '';
-  return `<div class="table ${result ? 'revealed' : ''}">${head}${oppZone}<div class="boards">${rows}</div>${meZone}${bottom}</div>${endPop}`;
+  if (Tall.done && !g.local && g.status !== 'done' && seat && S.api) S.api.markDone(g.id).catch(() => {});
+  if (Tall.done && seat && !peek) scheduleEnd(g, !!result && !Tall.resigned);
+  const endPop = Tall.done && seat && S.endModal === g.id && !peek ? renderEnd(g, Tall, seat, verdict) : '';
+  const jump = peek ? `<button class="jumpnow" data-act="peeknow">Back to Deal ${live} ›</button>` : '';
+  const slide = S.slideFrom ? ' slidein-' + S.slideFrom : ''; S.slideFrom = null;
+  return `<div class="table ${result ? 'revealed' : ''}${slide}" data-gid="${esc(g.id)}" data-k="${k}" data-live="${live}">${head}${oppZone}<div class="boards">${rows}</div>${meZone}${bottom}${jump}</div>${endPop}`;
 }
 
 /* ---------------- invites: nobody can play until the friend accepts ---------------- */
@@ -948,6 +1005,7 @@ function inviteNote(after) {
 }
 
 app.addEventListener('click', e => {
+  if (gswallow) { gswallow = false; return; } // the tap that ends a deal swipe isn't a tap
   const sw = e.target.closest('.swipe');
   if (sw && sw.dataset.dragged) return;
   // While a Resign button is showing, a tap anywhere else just closes it.
@@ -1143,6 +1201,8 @@ async function act(a, el, e) {
       try { if (await S.fb.checkVerified()) return startOnline(); toast("Not verified yet. Tap the link in the email first."); }
       catch (err) { toast(authErr(err, "Couldn't check. Try again.")); }
       el.disabled = false; return;
+    case 'peeknow': // Back to the deal in play
+      S.peek = null; S.slideFrom = 'right'; render(); return;
     case 'logout':
       try { await S.fb.signOut(); } catch {}
       location.hash = ''; location.reload(); return;
