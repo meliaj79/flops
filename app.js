@@ -1,11 +1,11 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=41';
-import { connect } from './backend.js?v=41';
-import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=41';
-import { BADGES, HOLDERS } from './badges.js?v=41';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=42';
+import { connect } from './backend.js?v=42';
+import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=42';
+import { BADGES, HOLDERS } from './badges.js?v=42';
 
-const VERSION = '1.0.41';
+const VERSION = '1.0.42';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -25,8 +25,8 @@ const S = {
   ach: null, lookIx: null,
 };
 // Set-a-goal slider stops. 0 means no limit.
-const HANDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 0];
-const POINTS = [0, 5, 10, 15, 20, 25, 30, 40, 50, 75, 100];
+const HANDS = [0, 1, 3, 5, 10, 15, 25, 50, 100, 200]; // slider bottom to top; 0 = unlimited
+const POINTS = [0, 5, 10, 20, 30, 50, 100, 200, 500, 1000]; // slider bottom to top; 0 = unlimited
 function goalText(deals, target) {
   if (!deals && !target) return 'No limit';
   if (!target) return deals + ' hand' + (deals > 1 ? 's' : '');
