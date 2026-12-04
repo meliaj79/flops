@@ -140,6 +140,20 @@ function makeBackend(db, auth, me, fb) {
     /** Invites: 'playing' (accepted), 'declined' or 'cancelled'. */
     setStatus(gid, status) { return db.doc('games/' + gid).update({ status, updatedAt: now() }); },
     markDone(gid) { return db.doc('games/' + gid).update({ status: 'done' }); },
+    /** Your chosen background and card back, saved on your profile so they follow you to other devices. */
+    setLook(look) { return db.doc('players/' + me).set({ look }, { merge: true }); },
+    /** Achievement counters. fn(current or undefined) returns the new counters, or null for no change.
+        Runs as a transaction so two phones can't count the same match twice. Resolves the saved counters. */
+    updateAch(fn) {
+      const ref = db.doc('players/' + me);
+      return db.runTransaction(async tx => {
+        const s = await tx.get(ref);
+        if (!s.exists) return null;
+        const cur = s.data().ach, next = fn(cur);
+        if (next) tx.update(ref, { ach: next });
+        return next || cur || null;
+      });
+    },
     /** Hide a finished match from your own archive (saved on your profile, so it syncs across devices). */
     hideGame(gid) { return db.doc('players/' + me).set({ hidden: { [gid]: true } }, { merge: true }); },
     deleteGame(gid) { return db.doc('games/' + gid).delete(); },

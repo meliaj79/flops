@@ -1,11 +1,10 @@
 # Card back designs
 
-Approved designs waiting to be added to the Customise screen. The app doesn't use them yet.
+The source artwork for the card backs in Customise.
 
-- `irish-open.svg`: the Irish Open back (final version). It's for personal use only and must be removed before an App Store release.
-- `irish-open.make.js`: the script that generates the SVG (`node irish-open.make.js`).
+- `irish-open.svg` / `irish-open.make.js`: the Irish Open back. Run `node irish-open.make.js` to regenerate the SVG.
+- `wsop.svg`, `wsop.scan.jpg` and `wsop.trace.py`: the WSOP / Bicycle back, traced from the scan. Run `pip install potracer pillow numpy`, then `python3 wsop.trace.py`. A higher-resolution scan gives a sharper border.
 
-The SVG uses web fonts (Barlow Semi Condensed and Montserrat). Before it ships, convert the text to outlines so the card renders the same without the fonts loaded.
+The app uses the images in `backs/` (`irish-open.webp`, `wsop.webp`). They're 500×700 renders of these SVGs, with the fonts built in. After changing a design, render it again into `backs/`.
 
-- `wsop.svg`: the WSOP / Bicycle back (final version), traced from the scan. It's for personal use only and must be removed before an App Store release.
-- `wsop.scan.jpg` and `wsop.trace.py`: the source scan and the script that traces it into the SVG (`pip install potracer pillow numpy`, then `python3 wsop.trace.py`). A higher-resolution scan gives a sharper border.
+**Irish Open and WSOP are for personal use only. Remove them (the files here, `backs/`, and the `irish` / `wsop` entries in `looks.js`) before an App Store or Google Play release.**
