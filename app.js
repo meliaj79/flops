@@ -1,11 +1,11 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=39';
-import { connect } from './backend.js?v=39';
-import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, isUnlocked, progress, newAch, countAch } from './looks.js?v=39';
-import { BADGES, HOLDERS } from './badges.js?v=39';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=40';
+import { connect } from './backend.js?v=40';
+import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=40';
+import { BADGES, HOLDERS } from './badges.js?v=40';
 
-const VERSION = '1.0.39';
+const VERSION = '1.0.40';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -18,7 +18,7 @@ const S = {
   drafts: {}, active: {}, sortBy: 'suit', revealed: new Set(),
   practice: null, route: { view: 'home' }, tsub: null, xsub: null, tname: '',
   form: { name: '', handle: '', opp: '', deals: '5', email: '', pw: '' }, editing: null,
-  msgs: {}, csub: null, chatOpen: false, handles: {}, menu: false,
+  msgs: {}, csub: null, chatOpen: false, handles: {}, menu: false, race: null, raceNew: false, checks: {},
   // New game: who you picked ('bot' or a player id), the goal, search, and which pop-up is open ('game' | 'goal').
   ng: { variant: 'classic', pick: null, deals: 5, target: 0, searching: false, found: null, modal: null },
   // Customise: your achievement counters (null until loaded), and which item each picker is showing.
@@ -230,7 +230,8 @@ function parseRoute() {
   // Invite links carry the sender's name after a ~ (#g-<id>~Jack) so it can be shown before logging in.
   if (h.startsWith('g-')) { const [id, from] = h.slice(2).split('~'); let name = ''; try { name = decodeURIComponent(from || ''); } catch {} return { view: 'game', id, from: name.slice(0, 24) }; }
   if (h.startsWith('t-')) return { view: 'tour', id: h.slice(2) };
-  if (['practice', 'rules', 'new', 'tours', 'settings', 'look', 'look-bg', 'look-back'].includes(h)) return { view: h };
+  if (['practice', 'rules', 'new', 'tours', 'settings', 'look', 'look-bg', 'look-back', 'challenge'].includes(h)) return { view: h };
+  if (h.startsWith('c-')) return { view: 'racer', id: h.slice(2) };
   return { view: 'home' };
 }
 function go(hash) { if (location.hash === '#' + hash || (!hash && !location.hash)) onRoute(); else location.hash = hash; }
@@ -240,6 +241,7 @@ function onRoute() {
   if (S.tsub && !(S.route.view === 'tour' && S.route.id === S.tsub.id)) { S.tsub.off(); S.tsub = null; }
   if (S.route.view === 'tour' && !S.tsub) subscribeTour(S.route.id);
   if (S.route.view === 'practice' && !S.practice) startPractice();
+  if (S.route.view === 'challenge') loadRace(false);
   if (applyUpdate()) return;
   syncGameSub();
   syncChat();
@@ -297,6 +299,8 @@ function render() {
   else if (v === 'look') html = renderLook();
   else if (v === 'look-bg') html = renderPicker('bg');
   else if (v === 'look-back') html = renderPicker('back');
+  else if (v === 'challenge') html = isAdmin() ? renderChallenge() : renderHome();
+  else if (v === 'racer') html = isAdmin() ? renderRacer(S.route.id) : renderHome();
   else if (v === 'practice') html = renderGame(S.practice);
   else if (v === 'game') { const g = S.games[S.route.id]; html = !g ? renderMissing('match') : isInvite(g) || isClosed(g) ? renderPending(g) : renderGame(g); }
   else if (v === 'tour') html = S.tours[S.route.id] ? renderTour(S.tours[S.route.id]) : renderMissing('tournament');
@@ -536,7 +540,8 @@ function renderHome() {
   const gear = `<button class="iconbtn" data-act="go" data-to="settings" aria-label="Settings">${ICON.gear}</button>`;
   if (needsSetup()) return topBar('Flops') + renderSetup();
   const palette = `<button class="iconbtn" data-act="go" data-to="look" aria-label="Customise">${ICON.palette}</button>`;
-  const head = topBar(esc(S.myName || 'Flops'), gear, palette);
+  const trophy = isAdmin() ? `<button class="iconbtn dotted" data-act="go" data-to="challenge" aria-label="Challenge${S.raceNew ? ', someone new has finished' : ''}">${ICON.trophy}${S.raceNew ? '<span class="redot"></span>' : ''}</button>` : '';
+  const head = topBar(esc(S.myName || 'Flops'), gear, trophy + palette).replace('class="topbar"', `class="topbar${trophy ? ' two' : ''}"`);
   const mine = Object.values(S.games).filter(g => (g.p1 === S.me || g.p2 === S.me) && (INVITE_LINKS || g.p2));
   const turnFirst = (a, b) => (myTurnState(b).cls === 'turn') - (myTurnState(a).cls === 'turn') || (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
   // Invites to you sit on top; cancelled invites (and ones you declined) disappear.
@@ -875,6 +880,83 @@ async function initAch() {
     if (saved) { S.ach = saved; applyLook(); scheduleAch(); render(); }
   } catch (err) { console.warn('Achievements not started yet', err); setTimeout(() => S.api && !S.ach && initAch(), 15000); }
 }
+/* ---------------- the challenge: first to unlock all 7 (private screen for ADMINS) ---------------- */
+const isAdmin = () => ADMINS.includes(S.myHandle);
+const SEEN_KEY = 'flops-challenge-seen';
+const finishers = () => (S.race || []).filter(r => r.at).sort((a, b) => a.at - b.at);
+const when = t => new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+/** Everyone's progress. announce: pop up any finishers you haven't seen yet. */
+async function loadRace(announce) {
+  if (!S.api || !isAdmin() || loadRace.busy) return;
+  loadRace.busy = true;
+  try {
+    const m = await S.api.racers();
+    S.race = Object.entries(m).filter(([, p]) => p && p.ach && p.username)
+      .map(([uid, p]) => ({ uid, name: p.name || '', handle: p.username, ach: p.ach, n: doneCount(p.ach), at: p.ach.allAt || 0 }));
+    S.race.forEach(r => { if (r.uid !== S.me) { S.names[r.uid] = r.name; S.handles[r.uid] = r.handle; } });
+    let seen = []; try { seen = JSON.parse(localStorage.getItem(SEEN_KEY)) || []; } catch {}
+    const fresh = finishers().filter(r => !seen.includes(r.uid));
+    S.raceNew = fresh.length > 0;
+    if (announce && fresh.length) { toast(`🏁 ${fresh.map(r => r.name || '@' + r.handle).join(' and ')} finished all 7 achievements!`); fx.win(); }
+    if (S.route.view === 'challenge') { S.raceNew = false; try { localStorage.setItem(SEEN_KEY, JSON.stringify(finishers().map(r => r.uid))); } catch {} }
+  } catch (err) { console.warn('Challenge not loaded', err); if (!S.race) S.race = 'error'; }
+  finally { loadRace.busy = false; }
+  render();
+}
+const pdots = n => `<span class="pdots" aria-hidden="true">${Object.keys(GOALS).map((_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
+function renderChallenge() {
+  const total = Object.keys(GOALS).length;
+  if (!Array.isArray(S.race)) return `${backBar('Challenge')}<div class="empty">${S.race === 'error' ? "Couldn't load the players. Check your connection and try again." : 'Loading the players…'}</div>`;
+  const fin = finishers(), top = fin.slice(0, 3);
+  const pod = (r, place, h) => r
+    ? `<button class="pod" data-act="go" data-to="c-${esc(r.uid)}">${avatar(r.uid, 'lg')}<span class="nmx">${nm(r.uid, esc(r.name || '@' + r.handle))}${place === 1 ? ' 👑' : ''}</span><span class="dt">${esc(when(r.at))}</span><span class="blk p${place}" style="height:${h}px">${place}</span></button>`
+    : `<div class="pod empty-pod"><span class="av lg" style="background:rgba(255,255,255,.15)">?</span><span class="nmx">Nobody yet</span><span class="dt">&nbsp;</span><span class="blk p${place}" style="height:${h}px">${place}</span></div>`;
+  const rest = (S.race || []).filter(r => !top.includes(r))
+    .sort((a, b) => (b.at ? 1 : 0) - (a.at ? 1 : 0) || (a.at - b.at) || b.n - a.n || a.name.localeCompare(b.name));
+  const row = r => `<button class="grow-row" data-act="go" data-to="c-${esc(r.uid)}">${avatar(r.uid, 'lg')}<div class="gi"><div class="t">${nm(r.uid, esc(r.name || '@' + r.handle))}</div>${pdots(r.n)}</div><div class="gr"><div class="prog">${r.at ? '🏆 #' + (fin.indexOf(r) + 1) : r.n + '/' + total}</div></div></button>`;
+  return `${backBar('Challenge')}
+  <div class="podium">${pod(top[1], 2, 70)}${pod(top[0], 1, 100)}${pod(top[2], 3, 50)}</div>
+  ${rest.length ? `<div class="listhead">Still going</div><div class="rows">${rest.map(row).join('')}</div>` : ''}
+  <p class="lnote small muted">First to unlock all ${total} wins a custom badge. Only you can see this screen. Tap a player to check their games.</p>`;
+}
+const unitOf = (id, have) => { const u = GOALS[id].unit; return u ? ' ' + (have === 1 && u.endsWith('s') ? u.slice(0, -1) : u) : ''; };
+function renderRacer(uid) {
+  const r = Array.isArray(S.race) && S.race.find(x => x.uid === uid);
+  if (!r) return `${backBar()}<div class="empty">${Array.isArray(S.race) ? 'Player not found.' : 'Loading…'}</div>`;
+  const total = Object.keys(GOALS).length, ck = S.checks[uid], A = ck && ck.A ? ck.A : r.ach;
+  let verdict;
+  if (ck === 'loading') verdict = `<div class="verdict wait">Counting their games…</div>`;
+  else if (ck === 'error') verdict = `<div class="verdict no">✕<div>Couldn't load their games<small>Check your connection and try again</small></div></div>`;
+  else if (ck) {
+    const n = doneCount(ck.A), games = `Counted again from ${ck.games} game${ck.games === 1 ? '' : 's'}`;
+    verdict = r.at
+      ? (allDone(ck.A) ? `<div class="verdict ok">✓<div>Checked: all ${total} earned<small>${games}${ck.A.allAt ? ' · finished ' + esc(when(ck.A.allAt)) : ''}</small></div></div>`
+        : `<div class="verdict no">✕<div>Doesn't add up: ${total - n} not earned<small>${games}</small></div></div>`)
+      : `<div class="verdict info">${n} of ${total} so far<small>${games}</small></div>`;
+  }
+  const rows = Object.keys(GOALS).map(id => {
+    const g = GOALS[id], have = g.have(A), ok = have >= g.need;
+    return `<div class="chk"><span class="ic ${ok ? 'ok' : ck && ck.A ? 'no bad' : 'no'}">${ok ? '✓' : '✕'}</span><div class="g"><b>${esc((BGS[id] || BACKS[id]).name)}</b><span>${esc(g.text)}</span></div><div class="n">${have}${unitOf(id, have)}<small>needs ${g.need}</small></div></div>`;
+  }).join('');
+  return `${backBar(esc(r.name || '@' + r.handle))}
+  <div class="phead">${avatar(uid, 'xl')}<h2>${nm(uid, esc(r.name || '@' + r.handle))}</h2><div class="h">@${esc(r.handle)} · ${r.at ? 'finished ' + esc(when(r.at)) : r.n + ' of ' + total + ' so far'}</div></div>
+  ${verdict || `<div class="cbtn"><button class="btn go wide" data-act="rcheck" data-id="${esc(uid)}" ${online() ? '' : 'disabled'}>CHECK THEIR GAMES</button></div>`}
+  <div class="cpanel"><div class="eyebrow">${ck && ck.A ? 'Counted from their games' : 'Saved by their phone'}</div>${rows}</div>`;
+}
+/** Count a player's achievements again from their actual games, so faked counters show up. */
+async function checkRacer(uid) {
+  const r = Array.isArray(S.race) && S.race.find(x => x.uid === uid);
+  if (!r || !S.api) return;
+  S.checks[uid] = 'loading'; render();
+  try {
+    const games = Object.values(await S.api.gamesOf(uid));
+    const fresh = newAch(r.ach.since || 0);
+    const counted = games.filter(g => !g.local && g.p1 && g.p2 && (g.createdAt || 0) >= fresh.since && !['invited', 'declined', 'cancelled', 'waiting'].includes(g.status)).length;
+    S.checks[uid] = { A: countAch(fresh, games, uid) || fresh, games: counted };
+  } catch (err) { console.warn('Check failed', err); S.checks[uid] = 'error'; }
+  render();
+}
+
 function announceUnlocks(before, after) {
   const names = Object.keys(GOALS).filter(id => !isUnlocked(id, before) && isUnlocked(id, after)).map(id => (BGS[id] || BACKS[id]).name);
   if (!names.length || TESTERS.includes(S.myHandle)) return;
@@ -1314,6 +1396,7 @@ async function act(a, el, e) {
   const api = S.api;
   switch (a) {
     case 'badge': showBadge(el); return;
+    case 'rcheck': checkRacer(el.dataset.id); return;
     case 'go': return go(el.dataset.to || '');
     case 'back': return history.length > 1 ? history.back() : go('');
     case 'practice': startPractice(S.ng.deals, S.ng.target, S.ng.variant); return go('practice');
@@ -1684,6 +1767,7 @@ async function loadProfile(api, tries = 0) {
     const prof = await api.myProfile();
     applyProfile(prof);
     if (S.myHandle) { if (prof.ach) scheduleAch(); else initAch(); }
+    if (isAdmin()) loadRace(true);
     try { localStorage.setItem('flops-prof-' + S.me, JSON.stringify({ name: S.myName, username: S.myHandle, hidden: S.hidden })); } catch {}
     if (!resumeInvite()) render(); // a link opened before signing up: go back to it
   } catch (err) {
