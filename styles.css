@@ -506,3 +506,7 @@ body.home .tabbar{position:relative;margin-inline:calc(-1 * max(18px, env(safe-a
 .chk .g{flex:1;min-width:0}.chk .g b{display:block;font-weight:800}.chk .g span{font-size:13px;opacity:.75}
 .chk .n{font-weight:900;font-size:14px;text-align:right;white-space:nowrap}.chk .n small{display:block;font-weight:700;opacity:.6;font-size:11px}
 .chk .ic.bad{background:#f0436a}
+
+/* Royal Flops (coming soon): gold circle */
+.av.gold{background:radial-gradient(circle at 35% 30%, #ffe58a 0%, #f2c230 45%, #c8930f 100%)}
+.av.gold svg{filter:drop-shadow(0 1px 1px rgba(90,61,0,.35))}
