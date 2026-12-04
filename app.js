@@ -1,10 +1,11 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=37';
-import { connect } from './backend.js?v=37';
-import { BGS, BACKS, GOALS, DEFAULT_LOOK, isUnlocked, progress, newAch, countAch } from './looks.js?v=37';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=38';
+import { connect } from './backend.js?v=38';
+import { BGS, BACKS, GOALS, DEFAULT_LOOK, isUnlocked, progress, newAch, countAch } from './looks.js?v=38';
+import { BADGES, HOLDERS } from './badges.js?v=38';
 
-const VERSION = '1.0.37';
+const VERSION = '1.0.38';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -118,6 +119,44 @@ async function resolveNames() {
   miss.forEach(i => { S.names[i] = (ps[i] && ps[i].name) || ''; if (ps[i] && ps[i].username) S.handles[i] = ps[i].username; });
   render();
 }
+/* ---------------- badges ---------------- */
+/** A player's badges, found by their @username. */
+function badgesOf(id) {
+  const h = id === S.me || id === 'you' ? S.myHandle : S.handles[id];
+  return (h && HOLDERS[h]) || [];
+}
+/** A name with its badges after it. text must already be escaped. */
+function nm(id, text) {
+  const bs = badgesOf(id);
+  if (!bs.length) return text;
+  return `<span class="nmw"><span class="nmt">${text}</span>${bs.map(b => `<span class="bdg bdg-${b}" role="button" tabindex="0" data-act="badge" data-b="${b}" aria-label="Badge: ${esc(BADGES[b].name)}"></span>`).join('')}</span>`;
+}
+/** Tap a badge: a small card with its name, under the badge (or above it near the bottom of the screen). */
+function showBadge(el) {
+  const b = BADGES[el.dataset.b];
+  if (!b) return;
+  hideBadge();
+  const t = document.createElement('div');
+  t.className = 'btip'; t.setAttribute('role', 'status');
+  t.innerHTML = `<span class="bdg bdg-${el.dataset.b}"></span><span><small>Badge</small><b>${esc(b.name)}</b></span>`;
+  document.body.appendChild(t);
+  const r = el.getBoundingClientRect(), w = t.offsetWidth, h = t.offsetHeight, cx = r.left + r.width / 2;
+  const left = Math.max(8, Math.min(innerWidth - w - 8, cx - 30));
+  const up = r.top > innerHeight * 0.6 || r.bottom + h + 16 > innerHeight;
+  t.style.left = left + 'px';
+  t.style.top = (up ? r.top - h - 10 : r.bottom + 10) + 'px';
+  t.style.setProperty('--ax', (cx - left) + 'px');
+  t.classList.toggle('up', up);
+  showBadge.t = setTimeout(hideBadge, 3000);
+}
+function hideBadge() {
+  clearTimeout(showBadge.t);
+  document.querySelectorAll('.btip').forEach(t => t.parentNode.removeChild(t));
+}
+document.addEventListener('pointerdown', e => { if (!e.target.closest('[data-act=badge]')) hideBadge(); }, true);
+addEventListener('scroll', hideBadge, true);
+addEventListener('hashchange', hideBadge);
+
 const AV_COLORS = ['#e86fa0', '#f29c38', '#7a6ff0', '#e8505b', '#2bb3d9', '#8bc34a', '#d465d9'];
 function avatar(id, cls = '') {
   if (!id) return `<span class="av ${cls}" style="background:rgba(255,255,255,.2)" aria-hidden="true">+</span>`;
@@ -337,7 +376,7 @@ function gameRow(g) {
   const tag = g.p2 && !isInvite(g) && !isClosed(g) ? `<span class="tag ${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}">${diff > 0 ? '+' : diff < 0 ? '−' : ''}${fmt(Math.abs(diff))}</span>` : '';
   const row = `<button class="grow-row" data-act="open" data-id="${esc(g.id)}">
     ${avatar(opp, 'lg')}
-    <div class="gi"><div class="t">${esc(opp ? want(opp) : 'Invite link')}</div><div class="s ${unseen ? 'unread' : ''}">${g.tid ? esc(g.tname || 'Tournament') + ' · ' : ''}${isInvite(g) ? '' : esc(variantTag(g))}${sub}</div></div>
+    <div class="gi"><div class="t">${opp ? nm(opp, esc(want(opp))) : 'Invite link'}</div><div class="s ${unseen ? 'unread' : ''}">${g.tid ? esc(g.tname || 'Tournament') + ' · ' : ''}${isInvite(g) ? '' : esc(variantTag(g))}${sub}</div></div>
     <div class="gr">${tag}<div class="ago">${ago(g.updatedAt || g.createdAt)}</div></div>
   </button>`;
   // Drag a row left: live matches show Resign, sent invites Cancel, archived ones Delete.
@@ -357,7 +396,7 @@ function inviteRow(g) {
   const id = esc(g.id);
   const row = `<div class="grow-row inv">
     ${avatar(g.p1, 'lg')}
-    <div class="gi"><div class="t">${esc(want(g.p1))}</div><div class="s">${esc(variantTag(g) + goalText(g.deals, g.target))} · ${ago(g.createdAt)}</div></div>
+    <div class="gi"><div class="t">${nm(g.p1, esc(want(g.p1)))}</div><div class="s">${esc(variantTag(g) + goalText(g.deals, g.target))} · ${ago(g.createdAt)}</div></div>
     <div class="ibtns">
       <button class="ibtn no" data-act="decline" data-id="${id}" aria-label="Decline ${esc(want(g.p1))}'s invite">${ICON.x}</button>
       <button class="ibtn yes" data-act="accept" data-id="${id}" aria-label="Accept ${esc(want(g.p1))}'s invite">${ICON.check}</button>
@@ -590,7 +629,7 @@ function playerRow(id, name, sub) {
   const on = S.ng.pick === id;
   return `<button class="grow-row pick" data-act="pick" data-id="${esc(id)}" role="radio" aria-checked="${on}">
     ${id === 'bot' ? `<span class="av lg" style="background:#f2c230" aria-hidden="true">${ICON.cards}</span>` : avatar(id, 'lg')}
-    <div class="gi"><div class="t n">${esc(name)}</div><div class="s h">${esc(sub)}</div></div>${radio(on)}</button>`;
+    <div class="gi"><div class="t n">${nm(id, esc(name))}</div><div class="s h">${esc(sub)}</div></div>${radio(on)}</button>`;
 }
 function renderNew() {
   const on = online();
@@ -673,7 +712,7 @@ function renderTours() {
     </section>
   </div>
   <div class="listhead">Tournaments (${tours.length})</div>
-  <div class="rows">${tours.length ? tours.map(t => `<button class="grow-row" data-act="opentour" data-id="${esc(t.id)}">${avatar(t.host, 'lg')}<div class="gi"><div class="t">${esc(t.name)}</div><div class="s">Hosted by ${esc(want(t.host))} · ${t.deals} deals per match</div></div><div class="gr"><span class="pill ${t.status === 'open' ? 'turn' : 'wait'}">${t.status === 'open' ? 'Sign-ups' : 'Running'}</span></div></button>`).join('') : '<div class="pad"><div class="empty">No tournaments yet.</div></div>'}</div>`;
+  <div class="rows">${tours.length ? tours.map(t => `<button class="grow-row" data-act="opentour" data-id="${esc(t.id)}">${avatar(t.host, 'lg')}<div class="gi"><div class="t">${esc(t.name)}</div><div class="s">Hosted by ${nm(t.host, esc(want(t.host)))} · ${t.deals} deals per match</div></div><div class="gr"><span class="pill ${t.status === 'open' ? 'turn' : 'wait'}">${t.status === 'open' ? 'Sign-ups' : 'Running'}</span></div></button>`).join('') : '<div class="pad"><div class="empty">No tournaments yet.</div></div>'}</div>`;
 }
 
 /* ---------------- settings ---------------- */
@@ -880,7 +919,7 @@ function renderGame(g) {
     const host = g.p1 === S.me;
     return `${backBar()}<div class="pad stack"><div class="panel">
       <div class="eyebrow">Invite · ${esc(variantTag(g) + goalText(g.deals, g.target))}</div>
-      <h2>${host ? 'Waiting for a friend' : esc(want(g.p1)) + ' wants a game'}</h2>
+      <h2>${host ? 'Waiting for a friend' : nm(g.p1, esc(want(g.p1))) + ' wants a game'}</h2>
       ${host ? (INVITE_LINKS ? `<p class="muted" style="margin:0">Send this game's invite link to a friend. When they open it and tap Join, the game starts.</p>
         <button class="btn go wide" data-act="share" data-id="${esc(g.id)}">Share invite link</button>` : `<p class="muted" style="margin:0">Invite links are turned off during testing. Cancel this game and invite your friend by @username from New game instead.</p>`) + `
         <button class="btn ghost wide" data-act="cancel" data-id="${esc(g.id)}">Cancel this game</button>`
@@ -920,7 +959,7 @@ function renderGame(g) {
   const head = `
   <div class="tbar">
     <button class="pillbtn" data-act="go" data-to="" aria-label="Back to home">${ICON.back}</button>
-    <div class="ttl"><div class="vs">${esc(seat ? want(themId) : want(g.p1) + ' vs ' + want(g.p2))}</div><div class="sub">${g.tid ? esc(g.tname || 'Tournament') + ' · ' : ''}${esc(variantTag(g))}${T.done ? 'Match over' : dealLabel(g, k)}${g.local ? ' · practice' : ''}</div></div>
+    <div class="ttl"><div class="vs">${seat ? nm(themId, esc(want(themId))) : nm(g.p1, esc(want(g.p1))) + ' vs ' + nm(g.p2, esc(want(g.p2)))}</div><div class="sub">${g.tid ? esc(g.tname || 'Tournament') + ' · ' : ''}${esc(variantTag(g))}${T.done ? 'Match over' : dealLabel(g, k)}${g.local ? ' · practice' : ''}</div></div>
     <div class="tools">${peek ? `<button class="jumpnow" data-act="peeknow" aria-label="Back to deal ${live}">Deal ${live} ›</button>` : seat && !T.done ? `<button class="iconbtn more" data-act="menu" aria-label="Game options" aria-expanded="${S.menu}">${ICON.more}</button>` : ''}</div>
   </div>
   ${S.menu && seat && !T.done && !peek ? `<div class="gmenu" role="menu">
@@ -932,7 +971,7 @@ function renderGame(g) {
   const oppZone = `
   <div class="player">
     ${avatar(opId)}
-    <div class="pinfo"><div class="nm">${esc(want(opId))}</div><div class="pts"><span class="num">${fmt(opTot)}</span> · <span class="${P[opSeat] && !result ? 'ok' : ''}">${opStatus}</span></div></div>
+    <div class="pinfo"><div class="nm">${nm(opId, esc(want(opId)))}</div><div class="pts"><span class="num">${fmt(opTot)}</span> · <span class="${P[opSeat] && !result ? 'ok' : ''}">${opStatus}</span></div></div>
     ${result || over ? '' : `<div class="fan" aria-label="Opponent's cards, face down">${backs(10)}</div>`}
   </div>`;
 
@@ -1004,7 +1043,7 @@ function renderGame(g) {
   const meZone = `
   <div class="player me">
     ${avatar(myId, 'mine')}
-    <div class="pinfo"><div class="nm">${esc(seat ? 'Me' : want(g.p1))}</div><div class="pts"><span class="num">${fmt(myTot)}</span> · ${hint}</div></div>
+    <div class="pinfo"><div class="nm">${nm(myId, esc(seat ? 'Me' : want(g.p1)))}</div><div class="pts"><span class="num">${fmt(myTot)}</span> · ${hint}</div></div>
     ${chatBtn}${tools}${goBtn}
   </div>`;
 
@@ -1058,7 +1097,7 @@ function renderEnd(g, T, seat, verdict) {
   const won = T.winner === seat, draw = T.winner === 'draw';
   const title = draw ? "It's a draw" : won ? 'You win!' : `${esc(want(themId))} wins`;
   const how = T.resigned ? esc(verdict.split(' · ')[0]) : `Match over · ${esc(endReason(g, T))}`;
-  const side = (id, pts, me, w) => `<div class="eside ${w ? 'w' : ''}">${avatar(id, 'lg')}<div class="enm">${me ? 'You' : esc(want(id))}</div><div class="epts num">${fmt(pts)}</div>${w ? `<div class="ecrown">${ICON.trophy}</div>` : ''}</div>`;
+  const side = (id, pts, me, w) => `<div class="eside ${w ? 'w' : ''}">${avatar(id, 'lg')}<div class="enm">${nm(id, me ? 'You' : esc(want(id)))}</div><div class="epts num">${fmt(pts)}</div>${w ? `<div class="ecrown">${ICON.trophy}</div>` : ''}</div>`;
   return `<div class="modal endm" data-act="endok">
     <div class="endcard ${won ? 'won' : draw ? 'drew' : 'lost'}" role="dialog" aria-modal="true" aria-labelledby="endt">
       <div class="ebadge" aria-hidden="true">${draw ? ICON.cards : won ? ICON.trophy : ICON.flag}</div>
@@ -1095,9 +1134,9 @@ function renderTour(t) {
   const ents = Object.keys(S.entrants[t.id] || {});
   const isHost = t.host === S.me, joined = ents.includes(S.me);
   if (t.status === 'open') {
-    return `${backBar()}<div class="stack"><div><div class="eyebrow">Tournament · sign-ups open</div><h2 style="font-size:30px;margin-top:4px">${esc(t.name)}</h2><div class="small muted">Hosted by ${esc(want(t.host))} · round robin · ${t.deals} deals per match</div></div>
+    return `${backBar()}<div class="stack"><div><div class="eyebrow">Tournament · sign-ups open</div><h2 style="font-size:30px;margin-top:4px">${esc(t.name)}</h2><div class="small muted">Hosted by ${nm(t.host, esc(want(t.host)))} · round robin · ${t.deals} deals per match</div></div>
       <section class="panel"><div class="eyebrow">Players (${ents.length})</div>
-        <div class="list">${ents.length ? ents.map(id => `<div class="item"><div class="grow t">${esc(want(id))}</div>${id === t.host ? '<span class="pill wait">Host</span>' : ''}</div>`).join('') : '<div class="empty">No one has joined yet.</div>'}</div>
+        <div class="list">${ents.length ? ents.map(id => `<div class="item"><div class="grow t">${nm(id, esc(want(id)))}</div>${id === t.host ? '<span class="pill wait">Host</span>' : ''}</div>`).join('') : '<div class="empty">No one has joined yet.</div>'}</div>
         ${joined ? `<button class="btn ghost" data-act="tleave">Leave tournament</button>` : `<button class="btn" data-act="tjoin" ${online() ? '' : 'disabled'}>Join tournament</button>`}
         ${isHost ? `<button class="btn" data-act="tstart" ${ents.length >= 2 ? '' : 'disabled'}>Start with ${ents.length} player${ents.length === 1 ? '' : 's'} (${(ents.length * (ents.length - 1)) / 2} matches)</button><button class="linkbtn" data-act="tcancel">Cancel tournament</button>` : '<div class="small muted">The host starts the tournament once everyone has joined.</div>'}
       </section></div>`;
@@ -1107,13 +1146,13 @@ function renderTour(t) {
   const champ = games.length && doneCount === games.length && rows[0];
   const mine = games.filter(g => g.p1 === S.me || g.p2 === S.me);
   const others = games.filter(g => !(g.p1 === S.me || g.p2 === S.me));
-  const gi = g => { const st = myTurnState(g), T = matchTotals(g); return `<button class="item" data-act="open" data-id="${esc(g.id)}"><div class="grow"><div class="t">${esc(want(g.p1))} vs ${esc(want(g.p2))}</div><div class="small muted">Deal ${Math.min(g.deal, g.deals)} of ${g.deals} · <span class="num">${fmt(T.p1)}–${fmt(T.p2)}</span></div></div><span class="pill ${st.cls}">${st.label}</span></button>`; };
+  const gi = g => { const st = myTurnState(g), T = matchTotals(g); return `<button class="item" data-act="open" data-id="${esc(g.id)}"><div class="grow"><div class="t">${nm(g.p1, esc(want(g.p1)))} vs ${nm(g.p2, esc(want(g.p2)))}</div><div class="small muted">Deal ${Math.min(g.deal, g.deals)} of ${g.deals} · <span class="num">${fmt(T.p1)}–${fmt(T.p2)}</span></div></div><span class="pill ${st.cls}">${st.label}</span></button>`; };
   return `${backBar()}<div class="stack">
     <div><div class="eyebrow">Tournament · ${champ ? 'complete' : 'in progress'}</div><h2 style="font-size:30px;margin-top:4px">${esc(t.name)}</h2><div class="small muted">Round robin · ${t.deals} deals per match · ${doneCount} of ${games.length} matches finished</div></div>
-    ${champ ? `<div class="note"><b>${esc(want(champ.id))}</b> ${champ.id === S.me ? 'win' : 'wins'} the tournament.</div>` : ''}
+    ${champ ? `<div class="note"><b>${nm(champ.id, esc(want(champ.id)))}</b> ${champ.id === S.me ? 'win' : 'wins'} the tournament.</div>` : ''}
     <section class="panel"><div class="eyebrow">Standings</div><div class="tablewrap"><table>
       <thead><tr><th>#</th><th>Player</th><th class="n">P</th><th class="n">W</th><th class="n">D</th><th class="n">L</th><th class="n">Pts</th><th class="n">+/−</th></tr></thead>
-      <tbody>${rows.map((r, i) => `<tr><td class="num">${i + 1}</td><td>${esc(want(r.id))}</td><td class="n">${r.pl}</td><td class="n">${r.w}</td><td class="n">${r.d}</td><td class="n">${r.l}</td><td class="n">${fmt(r.pts)}</td><td class="n">${r.pts - r.ag >= 0 ? '+' : ''}${fmt(r.pts - r.ag)}</td></tr>`).join('')}</tbody>
+      <tbody>${rows.map((r, i) => `<tr><td class="num">${i + 1}</td><td>${nm(r.id, esc(want(r.id)))}</td><td class="n">${r.pl}</td><td class="n">${r.w}</td><td class="n">${r.d}</td><td class="n">${r.l}</td><td class="n">${fmt(r.pts)}</td><td class="n">${r.pts - r.ag >= 0 ? '+' : ''}${fmt(r.pts - r.ag)}</td></tr>`).join('')}</tbody>
     </table></div><div class="small muted">Ranked by match wins (draw = 0.5), then board-point difference.</div></section>
     ${mine.length ? `<section class="stack" style="gap:10px"><div class="eyebrow">Your matches</div><div class="list">${mine.map(gi).join('')}</div></section>` : ''}
     ${others.length ? `<section class="stack" style="gap:10px"><div class="eyebrow">Other matches</div><div class="list">${others.map(gi).join('')}</div></section>` : ''}
@@ -1272,6 +1311,7 @@ async function act(a, el, e) {
   const g = currentGame();
   const api = S.api;
   switch (a) {
+    case 'badge': showBadge(el); return;
     case 'go': return go(el.dataset.to || '');
     case 'back': return history.length > 1 ? history.back() : go('');
     case 'practice': startPractice(S.ng.deals, S.ng.target, S.ng.variant); return go('practice');
@@ -1511,7 +1551,7 @@ function renderChat() {
   if (!g) return;
   const ms = S.msgs[g.id] || [];
   chatMsgs.innerHTML = ms.length
-    ? ms.map(m => `<div class="msg ${m.uid === S.me ? 'me' : ''}"><div class="who">${esc(m.uid === S.me ? 'You' : want(m.uid))}</div><div class="txt">${esc(m.text)}</div></div>`).join('')
+    ? ms.map(m => `<div class="msg ${m.uid === S.me ? 'me' : ''}"><div class="who">${nm(m.uid, esc(m.uid === S.me ? 'You' : want(m.uid)))}</div><div class="txt">${esc(m.text)}</div></div>`).join('')
     : '<div class="empty">No messages yet. Say hi.</div>';
   chatMsgs.scrollTop = chatMsgs.scrollHeight;
   chatForm.hidden = !seatOf(g);
@@ -1526,7 +1566,7 @@ function closeChat() {
   S.chatOpen = false; chatEl.hidden = true;
   if (S.csub) render();
 }
-chatEl.addEventListener('click', e => { if (e.target === chatEl || e.target.closest('[data-chat=close]')) closeChat(); });
+chatEl.addEventListener('click', e => { const bd = e.target.closest('[data-act=badge]'); if (bd) return showBadge(bd); if (e.target === chatEl || e.target.closest('[data-chat=close]')) closeChat(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.chatOpen) closeChat(); });
 chatForm.addEventListener('submit', async e => {
   e.preventDefault();

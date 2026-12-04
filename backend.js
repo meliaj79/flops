@@ -68,13 +68,13 @@ function makeBackend(db, auth, me, fb) {
         if (s.exists && s.data().uid !== me) return 'taken';
         if (!s.exists) tx.set(ref, { uid: me, at: now() });
         tx.set(db.doc('players/' + me), { name, username: handle, updatedAt: now() }, { merge: true });
-        nameCache[me] = name;
+        nameCache[me] = { name, username: handle };
         return 'ok';
       });
     },
     async setName(name) {
       await db.doc('players/' + me).set({ name, updatedAt: now() }, { merge: true });
-      nameCache[me] = name;
+      nameCache[me] = { ...nameCache[me], name };
     },
     /** Username → player id, or null. */
     async lookupHandle(handle) {
@@ -85,8 +85,8 @@ function makeBackend(db, auth, me, fb) {
     async profiles(ids) {
       const out = {};
       await Promise.all(ids.map(async id => {
-        if (id in nameCache) { out[id] = { name: nameCache[id] }; return; }
-        try { const s = await db.doc('players/' + id).get(); const d = s.exists ? s.data() : {}; nameCache[id] = d.name || ''; out[id] = d; }
+        if (id in nameCache) { out[id] = nameCache[id]; return; }
+        try { const s = await db.doc('players/' + id).get(); const d = s.exists ? s.data() : {}; nameCache[id] = { name: d.name || '', username: d.username || '' }; out[id] = d; }
         catch { out[id] = {}; }
       }));
       return out;
