@@ -1,11 +1,11 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=38';
-import { connect } from './backend.js?v=38';
-import { BGS, BACKS, GOALS, DEFAULT_LOOK, isUnlocked, progress, newAch, countAch } from './looks.js?v=38';
-import { BADGES, HOLDERS } from './badges.js?v=38';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=39';
+import { connect } from './backend.js?v=39';
+import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, isUnlocked, progress, newAch, countAch } from './looks.js?v=39';
+import { BADGES, HOLDERS } from './badges.js?v=39';
 
-const VERSION = '1.0.38';
+const VERSION = '1.0.39';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -754,11 +754,13 @@ const shade = (c, mix, pct) => `color-mix(in srgb, ${c} ${100 - pct}%, ${mix} ${
 const bgVars = b => `--sea:${b.bg};--navy:${b.bar};--slot:${b.slot};--slot-edge:${b.edge};--go:${b.go}` + (b.base
   ? `;--row:${shade(b.base, '#fff', 14)};--row-arch:${shade(b.base, '#fff', 7)};--row-hi:${shade(b.base, '#fff', 24)};--panel:${shade(b.base, '#000', 6)};--deep:${shade(b.base, '#000', 38)}`
   : '');
+/** Testers (by @username) have every background and card back, without the achievements. */
+const owns = id => TESTERS.includes(S.myHandle) || isUnlocked(id, S.ach);
 /** The look to show. A locked choice (e.g. saved on this phone by another account) falls back to the default.
     While a logged-in player's counters are still loading, trust the saved choice so the screen doesn't flicker. */
 const shownLook = kind => {
   const noAccount = S.netState === 'off' || S.netState === 'error' || S.auth === 'out' || S.auth === 'verify';
-  return isUnlocked(look[kind], S.ach) || (!S.ach && !noAccount) ? look[kind] : DEFAULT_LOOK[kind];
+  return owns(look[kind]) || (!S.ach && !noAccount) ? look[kind] : DEFAULT_LOOK[kind];
 };
 function applyLook() {
   const b = BGS[shownLook('bg')], k = BACKS[shownLook('back')];
@@ -780,7 +782,7 @@ function takeLook(l) {
   for (const k of ['bg', 'back']) if (l[k] && LOOK_KINDS[k].items[l[k]] && look[k] !== l[k]) { look[k] = l[k]; changed = true; }
   if (changed) { try { localStorage.setItem(LOOK_KEY, JSON.stringify(look)); } catch {} applyLook(); }
 }
-const unlockedCount = kind => Object.keys(LOOK_KINDS[kind].items).filter(id => isUnlocked(id, S.ach)).length;
+const unlockedCount = kind => Object.keys(LOOK_KINDS[kind].items).filter(id => owns(id)).length;
 /** A small game table in a background's colours, for the picker. */
 const PREV_ROWS = [['9d', '6s', '2d', 'Qh', 'Tc'], ['6d', '5h', '7h', '9c', 'Jd'], ['4c', 'Th', 'Td', 'Js', 'Ah'], ['5d', 'Jh', '2h', 'Ks', 'Qc'], ['Kc', 'As', 'Qd', 'Qs', 'Ts']];
 function tablePreview(b) {
@@ -814,7 +816,7 @@ function lookIndex(kind) {
 }
 function renderPicker(kind) {
   const L = LOOK_KINDS[kind], { ids, i, id } = lookIndex(kind), item = L.items[id];
-  const open = isUnlocked(id, S.ach), using = look[kind] === id;
+  const open = owns(id), using = look[kind] === id;
   const preview = kind === 'bg' ? tablePreview(item) : backPreview(item);
   const slide = S.lookSlide ? ' slidein-' + S.lookSlide : ''; S.lookSlide = null;
   let foot;
@@ -834,7 +836,7 @@ function renderPicker(kind) {
       <button class="parrow next" data-act="lookstep" data-d="1" aria-label="Next">${ICON.back}</button>
     </div>
     <h2 class="lname">${esc(item.name)}</h2>
-    <div class="ldots">${ids.map((x, j) => `<button class="${j === i ? 'on' : ''}" data-act="lookdot" data-i="${j}" aria-label="${esc(L.items[x].name)}${isUnlocked(x, S.ach) ? '' : ', locked'}" ${j === i ? 'aria-current="true"' : ''}></button>`).join('')}</div>
+    <div class="ldots">${ids.map((x, j) => `<button class="${j === i ? 'on' : ''}" data-act="lookdot" data-i="${j}" aria-label="${esc(L.items[x].name)}${owns(x) ? '' : ', locked'}" ${j === i ? 'aria-current="true"' : ''}></button>`).join('')}</div>
     <div class="lfoot">${foot}</div>
   </div>`;
 }
@@ -875,7 +877,7 @@ async function initAch() {
 }
 function announceUnlocks(before, after) {
   const names = Object.keys(GOALS).filter(id => !isUnlocked(id, before) && isUnlocked(id, after)).map(id => (BGS[id] || BACKS[id]).name);
-  if (!names.length) return;
+  if (!names.length || TESTERS.includes(S.myHandle)) return;
   toast(`Unlocked ${names.join(' and ')}! Find it in Customise.`);
   fx.win();
 }
@@ -1370,7 +1372,7 @@ async function act(a, el, e) {
       const kind = S.route.view === 'look-bg' ? 'bg' : S.route.view === 'look-back' ? 'back' : null;
       if (!kind) return;
       const { id } = lookIndex(kind);
-      if (!isUnlocked(id, S.ach)) return;
+      if (!owns(id)) return;
       look[kind] = id; saveLook(); fx.lock();
       toast(`${LOOK_KINDS[kind].items[id].name} is on`);
       return render();
