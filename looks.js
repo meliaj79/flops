@@ -1,7 +1,7 @@
 // Customise: table backgrounds, card backs, and the achievements that unlock them.
 // Achievements only count matches against real players, and only matches started after the
 // player's counters were created (ach.since), so everyone starts from zero.
-import { matchTotals } from './cards.js?v=38';
+import { matchTotals } from './cards.js?v=39';
 
 /** Table backgrounds. Ocean is the app's own look. base: a plain colour the list rows and panels are shaded from. */
 export const BGS = {
@@ -32,6 +32,8 @@ export const BACKS = {
   wsop: { name: 'WSOP', img: file('backs/wsop.webp') },
 };
 export const DEFAULT_LOOK = { bg: 'ocean', back: 'blue' };
+/** @usernames that get every background and card back unlocked, for testing. */
+export const TESTERS = ['jack'];
 
 /* ---------------- achievements ---------------- */
 const MODES = ['classic', 'jokers', 'fog'];
