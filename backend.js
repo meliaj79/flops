@@ -154,6 +154,13 @@ function makeBackend(db, auth, me, fb) {
         return next || cur || null;
       });
     },
+    /** Every player with their achievement counters (for the private Challenge screen). Map of id → profile. */
+    async racers() { return toMap(await db.collection('players').limit(500).get()); },
+    /** Every match a player has been in, to count their achievements again. Map of id → game. */
+    async gamesOf(uid) {
+      const [a, b] = await Promise.all(['p1', 'p2'].map(seat => db.collection('games').where(seat, '==', uid).get()));
+      return { ...toMap(a), ...toMap(b) };
+    },
     /** Hide a finished match from your own archive (saved on your profile, so it syncs across devices). */
     hideGame(gid) { return db.doc('players/' + me).set({ hidden: { [gid]: true } }, { merge: true }); },
     deleteGame(gid) { return db.doc('games/' + gid).delete(); },
