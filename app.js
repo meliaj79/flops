@@ -1,9 +1,10 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=36';
-import { connect } from './backend.js?v=36';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=37';
+import { connect } from './backend.js?v=37';
+import { BGS, BACKS, GOALS, DEFAULT_LOOK, isUnlocked, progress, newAch, countAch } from './looks.js?v=37';
 
-const VERSION = '1.0.36';
+const VERSION = '1.0.37';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -19,6 +20,8 @@ const S = {
   msgs: {}, csub: null, chatOpen: false, handles: {}, menu: false,
   // New game: who you picked ('bot' or a player id), the goal, search, and which pop-up is open ('game' | 'goal').
   ng: { variant: 'classic', pick: null, deals: 5, target: 0, searching: false, found: null, modal: null },
+  // Customise: your achievement counters (null until loaded), and which item each picker is showing.
+  ach: null, lookIx: null,
 };
 // Set-a-goal slider stops. 0 means no limit.
 const HANDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 0];
@@ -175,24 +178,26 @@ const ICON = {
   flag: svg('<path fill="currentColor" d="M5 3h2v18H5zM8 4h11l-2.5 4L19 12H8z"/>', 26),
   cards: svg('<rect x="2.5" y="5" width="10" height="14" rx="2" transform="rotate(-14 7.5 12)" fill="currentColor" opacity=".5"/><rect x="11.5" y="5" width="10" height="14" rx="2" transform="rotate(14 16.5 12)" fill="currentColor" opacity=".5"/><rect x="7" y="3" width="10" height="15" rx="2" fill="currentColor"/><path d="M12 7.2c1.6 1.6 3 2.6 3 3.9a1.6 1.6 0 0 1-2.6 1.2l.5 1.9h-1.8l.5-1.9A1.6 1.6 0 0 1 9 11.1c0-1.3 1.4-2.3 3-3.9z" fill="#0b2a3d"/>', 30),
   caret: svg('<path fill="currentColor" d="M6 9h12l-6 7z"/>', 18),
+  palette: svg('<path fill="currentColor" d="M12 2.5a9.5 9.5 0 0 0 0 19c1.4 0 2.2-.9 2.2-2 0-.6-.2-1-.6-1.5-.3-.4-.5-.8-.5-1.3 0-1.1.9-1.9 2-1.9h2.3c2.5 0 4.1-1.9 4.1-4.3 0-4.6-4.3-8-9.5-8zM6.6 12.6a1.6 1.6 0 1 1 0-3.2 1.6 1.6 0 0 1 0 3.2zm3-4a1.6 1.6 0 1 1 0-3.2 1.6 1.6 0 0 1 0 3.2zm4.8 0a1.6 1.6 0 1 1 0-3.2 1.6 1.6 0 0 1 0 3.2zm3 4a1.6 1.6 0 1 1 0-3.2 1.6 1.6 0 0 1 0 3.2z"/>', 28),
+  lock: svg('<rect x="4.5" y="10.5" width="15" height="11" rx="2.5" fill="currentColor"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2.4"/>', 22),
   share: svg('<path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>', 22),
 };
 
 /* ---------------- routing ---------------- */
-// #g-<id> match, #t-<id> tournament, plus #new, #tours, #settings, #practice, #rules
+// #g-<id> match, #t-<id> tournament, plus #new, #tours, #settings, #practice, #rules, and Customise (#look, #look-bg, #look-back)
 const TABS = ['home', 'new', 'tours'];
 function parseRoute() {
   const h = location.hash.replace('#', '');
   // Invite links carry the sender's name after a ~ (#g-<id>~Jack) so it can be shown before logging in.
   if (h.startsWith('g-')) { const [id, from] = h.slice(2).split('~'); let name = ''; try { name = decodeURIComponent(from || ''); } catch {} return { view: 'game', id, from: name.slice(0, 24) }; }
   if (h.startsWith('t-')) return { view: 'tour', id: h.slice(2) };
-  if (['practice', 'rules', 'new', 'tours', 'settings'].includes(h)) return { view: h };
+  if (['practice', 'rules', 'new', 'tours', 'settings', 'look', 'look-bg', 'look-back'].includes(h)) return { view: h };
   return { view: 'home' };
 }
 function go(hash) { if (location.hash === '#' + hash || (!hash && !location.hash)) onRoute(); else location.hash = hash; }
 function onRoute() {
   S.route = parseRoute();
-  S.editing = null; S.ng.modal = null; S.menu = false; S.peek = null;
+  S.editing = null; S.ng.modal = null; S.menu = false; S.peek = null; S.lookIx = null;
   if (S.tsub && !(S.route.view === 'tour' && S.route.id === S.tsub.id)) { S.tsub.off(); S.tsub = null; }
   if (S.route.view === 'tour' && !S.tsub) subscribeTour(S.route.id);
   if (S.route.view === 'practice' && !S.practice) startPractice();
@@ -250,6 +255,9 @@ function render() {
   else if (v === 'tours') html = renderTours();
   else if (v === 'settings') html = renderSettings();
   else if (v === 'rules') html = renderRules(true);
+  else if (v === 'look') html = renderLook();
+  else if (v === 'look-bg') html = renderPicker('bg');
+  else if (v === 'look-back') html = renderPicker('back');
   else if (v === 'practice') html = renderGame(S.practice);
   else if (v === 'game') { const g = S.games[S.route.id]; html = !g ? renderMissing('match') : isInvite(g) || isClosed(g) ? renderPending(g) : renderGame(g); }
   else if (v === 'tour') html = S.tours[S.route.id] ? renderTour(S.tours[S.route.id]) : renderMissing('tournament');
@@ -488,7 +496,8 @@ function endReason(g, T) {
 function renderHome() {
   const gear = `<button class="iconbtn" data-act="go" data-to="settings" aria-label="Settings">${ICON.gear}</button>`;
   if (needsSetup()) return topBar('Flops') + renderSetup();
-  const head = topBar(esc(S.myName || 'Flops'), gear);
+  const palette = `<button class="iconbtn" data-act="go" data-to="look" aria-label="Customise">${ICON.palette}</button>`;
+  const head = topBar(esc(S.myName || 'Flops'), gear, palette);
   const mine = Object.values(S.games).filter(g => (g.p1 === S.me || g.p2 === S.me) && (INVITE_LINKS || g.p2));
   const turnFirst = (a, b) => (myTurnState(b).cls === 'turn') - (myTurnState(a).cls === 'turn') || (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
   // Invites to you sit on top; cancelled invites (and ones you declined) disappear.
@@ -693,6 +702,143 @@ function renderSettings() {
       ? `<form class="srow col" data-form="delacct"><div class="small">Deleting removes your name, @${esc(S.myHandle)} and your login for good. Games you played stay in your opponents' lists. Type your password to confirm.</div><input type="password" id="pwdel" autocomplete="current-password" aria-label="Password" required><span class="row"><button class="btn sm danger" type="submit">Delete my account</button><button class="btn ghost sm" type="button" data-act="canceledit">Cancel</button></span></form>`
       : `<button class="srow link danger" data-act="delacct"><span class="grow">Delete account</span>${ICON.chev}</button>`) : ''}
   </div>`;
+}
+
+/* ---------------- customise: background and card back ---------------- */
+const LOOK_KEY = 'flops-look';
+const look = Object.assign({}, DEFAULT_LOOK, readJSON(LOOK_KEY) || {});
+if (!BGS[look.bg]) look.bg = DEFAULT_LOOK.bg;
+if (!BACKS[look.back]) look.back = DEFAULT_LOOK.back;
+const LOOK_KINDS = { bg: { items: BGS, title: 'Background', route: 'look-bg' }, back: { items: BACKS, title: 'Card back', route: 'look-back' } };
+/** Colours for one background, as CSS variables. */
+const shade = (c, mix, pct) => `color-mix(in srgb, ${c} ${100 - pct}%, ${mix} ${pct}%)`;
+const bgVars = b => `--sea:${b.bg};--navy:${b.bar};--slot:${b.slot};--slot-edge:${b.edge};--go:${b.go}` + (b.base
+  ? `;--row:${shade(b.base, '#fff', 14)};--row-arch:${shade(b.base, '#fff', 7)};--row-hi:${shade(b.base, '#fff', 24)};--panel:${shade(b.base, '#000', 6)};--deep:${shade(b.base, '#000', 38)}`
+  : '');
+/** The look to show. A locked choice (e.g. saved on this phone by another account) falls back to the default.
+    While a logged-in player's counters are still loading, trust the saved choice so the screen doesn't flicker. */
+const shownLook = kind => {
+  const noAccount = S.netState === 'off' || S.netState === 'error' || S.auth === 'out' || S.auth === 'verify';
+  return isUnlocked(look[kind], S.ach) || (!S.ach && !noAccount) ? look[kind] : DEFAULT_LOOK[kind];
+};
+function applyLook() {
+  const b = BGS[shownLook('bg')], k = BACKS[shownLook('back')];
+  let el = document.getElementById('look-css');
+  if (!el) { el = document.createElement('style'); el.id = 'look-css'; document.head.appendChild(el); }
+  el.textContent = `:root{${bgVars(b)};--back:${k.img}}`;
+  const meta = document.querySelector('meta[name=theme-color]');
+  if (meta) meta.content = b.bar;
+}
+function saveLook() {
+  try { localStorage.setItem(LOOK_KEY, JSON.stringify(look)); } catch {}
+  applyLook();
+  if (online()) S.api.setLook({ ...look }).catch(err => console.warn('Look not saved', err));
+}
+/** A look saved on your profile (from another phone) replaces this phone's. */
+function takeLook(l) {
+  if (!l) return;
+  let changed = false;
+  for (const k of ['bg', 'back']) if (l[k] && LOOK_KINDS[k].items[l[k]] && look[k] !== l[k]) { look[k] = l[k]; changed = true; }
+  if (changed) { try { localStorage.setItem(LOOK_KEY, JSON.stringify(look)); } catch {} applyLook(); }
+}
+const unlockedCount = kind => Object.keys(LOOK_KINDS[kind].items).filter(id => isUnlocked(id, S.ach)).length;
+/** A small game table in a background's colours, for the picker. */
+const PREV_ROWS = [['9d', '6s', '2d', 'Qh', 'Tc'], ['6d', '5h', '7h', '9c', 'Jd'], ['4c', 'Th', 'Td', 'Js', 'Ah'], ['5d', 'Jh', '2h', 'Ks', 'Qc'], ['Kc', 'As', 'Qd', 'Qs', 'Ts']];
+function tablePreview(b) {
+  return `<div class="tprev" style="${esc(bgVars(b))}" aria-hidden="true">
+    <div class="tp-bar"><span class="tp-pill"></span><span class="tp-t"></span><span class="tp-dots"></span></div>
+    <div class="tp-rows">${PREV_ROWS.map((r, i) => `<div class="tp-row">${r.map(c => cardHTML(c)).join('')}<span class="tp-slots ${i === 2 ? 'on' : ''}">${cardHTML(null)}${cardHTML(null)}</span></div>`).join('')}</div>
+    <div class="tp-foot"><span class="tp-go">SET</span></div>
+  </div>`;
+}
+function backPreview(k) {
+  const card = cls => `<div class="card back${cls}" style="${esc('--back:' + k.img)}"></div>`;
+  return `<div class="bprev" aria-hidden="true">${card(' big')}<div class="bfan">${[1, 2, 3, 4, 5].map(() => card('')).join('')}</div></div>`;
+}
+function renderLook() {
+  const row = (kind, thumb) => {
+    const L = LOOK_KINDS[kind], n = Object.keys(L.items).length;
+    return `<button class="grow-row lrow" data-act="go" data-to="${L.route}">${thumb}<div class="gi"><div class="t n">${L.title}</div><div class="s h">${esc(L.items[look[kind]].name)} · ${unlockedCount(kind)} of ${n} unlocked</div></div>${ICON.chev}</button>`;
+  };
+  return `${backBar('Customise')}
+  <div class="rows">
+    ${row('bg', `<span class="lthumb bgthumb" style="${esc(bgVars(BGS[look.bg]))}">${cardHTML('Ah')}${cardHTML(null)}</span>`)}
+    ${row('back', `<span class="lthumb card back"></span>`)}
+  </div>
+  <p class="lnote small muted">Unlock more by playing real players. Games against the practice bot don't count.</p>`;
+}
+function lookIndex(kind) {
+  const ids = Object.keys(LOOK_KINDS[kind].items), n = ids.length;
+  if (S.lookIx == null) S.lookIx = Math.max(0, ids.indexOf(look[kind]));
+  S.lookIx = ((S.lookIx % n) + n) % n;
+  return { ids, i: S.lookIx, id: ids[S.lookIx] };
+}
+function renderPicker(kind) {
+  const L = LOOK_KINDS[kind], { ids, i, id } = lookIndex(kind), item = L.items[id];
+  const open = isUnlocked(id, S.ach), using = look[kind] === id;
+  const preview = kind === 'bg' ? tablePreview(item) : backPreview(item);
+  const slide = S.lookSlide ? ' slidein-' + S.lookSlide : ''; S.lookSlide = null;
+  let foot;
+  if (open) foot = `<div class="ltag">${using ? 'In use' : 'Unlocked'}</div><button class="btn go big" data-act="lookuse" ${using ? 'disabled' : ''}>${using ? 'IN USE' : 'USE THIS'}</button>`;
+  else {
+    const p = progress(id, S.ach);
+    foot = `<div class="lgoal">${esc(p.text)}</div>
+      <div class="lbar" role="progressbar" aria-valuemin="0" aria-valuemax="${p.need}" aria-valuenow="${p.have}" aria-label="${esc(p.text)}"><b style="width:${(100 * p.have / p.need).toFixed(1)}%"></b></div>
+      <div class="lprog num">${online() ? esc(p.label) : 'Log in and play real players to unlock'}</div>
+      <button class="btn go big" disabled>${ICON.lock} LOCKED</button>`;
+  }
+  return `${backBar(L.title)}
+  <div class="picker">
+    <div class="lstage">
+      <button class="parrow" data-act="lookstep" data-d="-1" aria-label="Previous">${ICON.back}</button>
+      <div class="lshow ${open ? '' : 'locked'}${slide}">${preview}${open ? '' : `<div class="lpad">${ICON.lock}</div>`}</div>
+      <button class="parrow next" data-act="lookstep" data-d="1" aria-label="Next">${ICON.back}</button>
+    </div>
+    <h2 class="lname">${esc(item.name)}</h2>
+    <div class="ldots">${ids.map((x, j) => `<button class="${j === i ? 'on' : ''}" data-act="lookdot" data-i="${j}" aria-label="${esc(L.items[x].name)}${isUnlocked(x, S.ach) ? '' : ', locked'}" ${j === i ? 'aria-current="true"' : ''}></button>`).join('')}</div>
+    <div class="lfoot">${foot}</div>
+  </div>`;
+}
+// Swipe left or right on the preview to browse.
+let lswipe = null;
+app.addEventListener('pointerdown', e => { if (e.target.closest('.lshow')) lswipe = { x: e.clientX, y: e.clientY, id: e.pointerId }; });
+app.addEventListener('pointerup', e => {
+  if (!lswipe || lswipe.id !== e.pointerId) return;
+  const dx = e.clientX - lswipe.x, dy = e.clientY - lswipe.y; lswipe = null;
+  if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) { S.lookIx += dx < 0 ? 1 : -1; S.lookSlide = dx < 0 ? 'right' : 'left'; buzz(6); render(); }
+});
+app.addEventListener('pointercancel', () => (lswipe = null));
+
+/* ---------------- achievements: counted from your matches against real players ---------------- */
+let achTimer = null, achBusy = false;
+function scheduleAch() {
+  if (!S.api || !S.ach || !S.myHandle) return;
+  clearTimeout(achTimer); achTimer = setTimeout(runAch, 1200);
+}
+async function runAch() {
+  if (achBusy) return scheduleAch();
+  const games = Object.values(S.games);
+  if (!countAch(S.ach, games, S.me)) return; // nothing new to count
+  achBusy = true;
+  const before = S.ach;
+  try {
+    const saved = await S.api.updateAch(cur => (cur ? countAch(cur, games, S.me) : null));
+    if (saved) { S.ach = saved; announceUnlocks(before, saved); render(); }
+  } catch (err) { console.warn('Achievements not saved yet', err); }
+  finally { achBusy = false; }
+}
+/** Start everyone's counters at zero the first time this version runs on their account. */
+async function initAch() {
+  try {
+    const saved = await S.api.updateAch(cur => (cur ? null : newAch(Date.now())));
+    if (saved) { S.ach = saved; applyLook(); scheduleAch(); render(); }
+  } catch (err) { console.warn('Achievements not started yet', err); setTimeout(() => S.api && !S.ach && initAch(), 15000); }
+}
+function announceUnlocks(before, after) {
+  const names = Object.keys(GOALS).filter(id => !isUnlocked(id, before) && isUnlocked(id, after)).map(id => (BGS[id] || BACKS[id]).name);
+  if (!names.length) return;
+  toast(`Unlocked ${names.join(' and ')}! Find it in Customise.`);
+  fx.win();
 }
 
 function renderRules(full) {
@@ -1093,6 +1239,7 @@ app.addEventListener('submit', async e => {
       }
       if (r === 'taken') { busy(false); return toast('@' + handle + ' is taken. Try another.'); }
       S.myName = name; S.myHandle = handle; S.names[S.me] = name;
+      initAch();
       try { localStorage.setItem('flops-name', name); localStorage.setItem('flops-prof-' + S.me, JSON.stringify({ name, username: handle, hidden: S.hidden })); } catch {}
       if (!resumeInvite()) render();
     } catch (err) { busy(false); toast(errMsg(err, "Couldn't save. Try again.")); }
@@ -1177,6 +1324,17 @@ async function act(a, el, e) {
     case 'endok': if (S.endModal) markEndSeen(S.endModal); S.endModal = null; return render();
     case 'endhome': if (S.endModal) markEndSeen(S.endModal); S.endModal = null; return go('');
     case 'opentour': return go('t-' + el.dataset.id);
+    case 'lookstep': S.lookIx += +el.dataset.d; S.lookSlide = +el.dataset.d > 0 ? 'right' : 'left'; return render();
+    case 'lookdot': S.lookSlide = +el.dataset.i > S.lookIx ? 'right' : 'left'; S.lookIx = +el.dataset.i; return render();
+    case 'lookuse': {
+      const kind = S.route.view === 'look-bg' ? 'bg' : S.route.view === 'look-back' ? 'back' : null;
+      if (!kind) return;
+      const { id } = lookIndex(kind);
+      if (!isUnlocked(id, S.ach)) return;
+      look[kind] = id; saveLook(); fx.lock();
+      toast(`${LOOK_KINDS[kind].items[id].name} is on`);
+      return render();
+    }
     case 'chat': return openChat();
     case 'sort': S.sortBy = S.sortBy === 'suit' ? 'rank' : 'suit'; S.menu = false; return render();
     case 'menu': S.menu = !S.menu; return render();
@@ -1384,6 +1542,7 @@ chatForm.addEventListener('submit', async e => {
 function mergeGames() {
   S.games = Object.assign({}, ...Object.values(S.tgames), S.gx, S.g1, S.g2);
   if (!INVITE_LINKS) clearLinkGames();
+  scheduleAch();
 }
 /** While invite links are off, delete your own link games nobody has joined (made before links were turned off). */
 const clearedLinks = new Set();
@@ -1421,6 +1580,7 @@ function syncGameSub() {
 
 async function boot() {
   applyPrefs();
+  applyLook();
   // Always open on Home. Phones reopen the last address (e.g. #practice), so only
   // match and tournament links (#g-…, #t-…), which are used for invites, are kept.
   if (location.hash && !/^#[gt]-/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
@@ -1434,10 +1594,10 @@ async function boot() {
 
   let fb = null;
   try { fb = await connect(); } catch (err) { console.error(err); S.netState = 'error'; return render(); }
-  if (!fb) { S.netState = 'off'; return render(); }
+  if (!fb) { S.netState = 'off'; applyLook(); return render(); }
   S.fb = fb;
   fb.onUser(async user => {
-    if (!user) { S.auth = 'out'; return render(); }
+    if (!user) { S.auth = 'out'; S.ach = null; applyLook(); return render(); }
     if (!user.emailVerified) { S.auth = 'verify'; return render(); }
     await fb.freshToken().catch(() => {}); // offline: carry on, the database will catch up
     startOnline();
@@ -1467,6 +1627,9 @@ function readJSON(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'
 function applyProfile(prof) {
   S.myName = prof.name || ''; S.myHandle = prof.username || '';
   S.hidden = { ...(prof.hidden || {}), ...S.hidden };
+  if (prof.ach) S.ach = prof.ach;
+  takeLook(prof.look);
+  applyLook();
   S.profileIn = true;
   if (S.myName) { S.names[S.me] = S.myName; S.form.name = S.myName; }
 }
@@ -1478,6 +1641,7 @@ async function loadProfile(api, tries = 0) {
   try {
     const prof = await api.myProfile();
     applyProfile(prof);
+    if (S.myHandle) { if (prof.ach) scheduleAch(); else initAch(); }
     try { localStorage.setItem('flops-prof-' + S.me, JSON.stringify({ name: S.myName, username: S.myHandle, hidden: S.hidden })); } catch {}
     if (!resumeInvite()) render(); // a link opened before signing up: go back to it
   } catch (err) {
