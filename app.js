@@ -1236,7 +1236,9 @@ function analysis(g) {
   return a;
 }
 const accOf = (a, seat) => gameAccuracy(a[seat].filter(Boolean));
-const pctTxt = x => (x == null ? '…' : x.toFixed(1));
+/** An accuracy as text: '…' while still working it out, '–' if they didn't lock in any deal. */
+const pctTxt = (x, done) => (x == null ? (done ? '–' : '…') : x.toFixed(1));
+const pctHtml = (x, done) => `${pctTxt(x, done)}${x == null && done ? '' : '<small>%</small>'}`;
 const chipL = (l, big) => (l ? `<span class="lchip ${big ? 'big' : ''}" style="--c:${LBL[l][0]}"><i>${LBL[l][1]}</i>${l}</span>` : '<span class="lchip wait">…</span>');
 const mc = c => `<span class="mc s-${c[1]}">${c[0] === 'T' ? '10' : c[0]}<b>${SYM[c[1]]}</b></span>`;
 const ct = c => `<span class="ct s-${c[1]}">${c[0] === 'T' ? '10' : c[0]}${SYM[c[1]]}</span>`;
@@ -1248,11 +1250,11 @@ function endAccuracy(g, seat) {
   if (!canReview(g)) return '';
   const a = analysis(g), o = otherSeat(seat);
   const ready = a.n === a.total; // long games fill in over a few seconds: show the number once it's final
-  return `<div class="eacc"><div class="v hi">${pctTxt(ready ? accOf(a, seat) : null)}<small>%</small></div><div class="mid">Accuracy</div><div class="v">${pctTxt(ready ? accOf(a, o) : null)}<small>%</small></div></div>`;
+  return `<div class="eacc"><div class="v hi">${pctHtml(ready ? accOf(a, seat) : null, ready)}</div><div class="mid">Accuracy</div><div class="v">${pctHtml(ready ? accOf(a, o) : null, ready)}</div></div>`;
 }
 function renderReview(g) {
   const a = analysis(g), T = matchTotals(g), me = seatOf(g) || 'p1', them = otherSeat(me);
-  const side = s => `<div class="who">${avatar(g[s], 'lg')}<span class="wn">${nm(g[s], esc(seatName(g, s)))}</span><span class="big">${pctTxt(accOf(a, s))}<small>%</small></span><span class="sc">${fmt(T[s])} pts</span></div>`;
+  const side = s => `<div class="who">${avatar(g[s], 'lg')}<span class="wn">${nm(g[s], esc(seatName(g, s)))}</span><span class="big">${pctHtml(accOf(a, s), a.n === a.total)}</span><span class="sc">${fmt(T[s])} pts</span></div>`;
   const count = (s, l) => a[s].filter(x => x && x.label === l).length;
   const cellR = (s, i) => { const x = a[s][i], done = i < a.n; return `<span class="p">${done && !x ? '<span class="lchip wait">Not played</span>' : chipL(x && x.label)}<small>${esc(seatName(g, s))}${x ? ' · ' + Math.round(x.acc) + '%' : ''}</small></span>`; };
   const rows = Array.from({ length: a.total }, (_, i) => `<button class="drow" data-act="go" data-to="r-${esc(g.id)}.${i + 1}"><span class="k">Deal ${i + 1}</span>${cellR(me, i)}${cellR(them, i)}${ICON.chev}</button>`).join('');
