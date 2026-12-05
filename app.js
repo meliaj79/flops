@@ -1115,7 +1115,7 @@ function renderGame(g) {
     goBtn = peek ? '' : T.done ? doneBtn : seat ? `<button class="round go" data-act="next" aria-label="Deal ${k + 1}">NEXT</button>` : '';
   } else if (over) {
     hint = T.resigned === mySeat ? 'Resigned' : 'Wins';
-    bottom = `<div class="summary"><div class="verdict">${esc(verdict)}</div>${T.hist.length ? `<div class="sub num">Final score ${fmt(myTot)} – ${fmt(opTot)}</div>` : ''}</div>`;
+    bottom = `<div class="summary"><div class="verdict">${esc(verdict)}</div>${T.hist.length ? `<div class="sub num">Final score ${fmt(myTot)} – ${fmt(opTot)}</div>` : ''}${canReview(g) && !peek ? `<button class="btn sm rvbtn" data-act="go" data-to="r-${esc(g.id)}">GAME REVIEW</button>` : ''}</div>`;
     goBtn = doneBtn;
   } else if (seat) {
     bottom = `<div class="hand">${sortHand(hand).map(c => cardHTML(c, placed.has(c) ? 'used' : '', placed.has(c) || locked ? 'aria-disabled="true"' : `role="button" tabindex="0" data-act="place" data-card="${c}"`)).join('')}</div>`;
@@ -1209,10 +1209,15 @@ const LBL = { Best: ['#33c46b', '★'], Excellent: ['#7ec850', '!'], Good: ['#8f
 const gameById = id => S.games[id] || (S.practice && S.practice.id === id ? S.practice : null);
 const seatName = (g, seat) => (g[seat] === S.me || g[seat] === 'you' ? 'You' : want(g[seat]));
 const otherSeat = seat => (seat === 'p1' ? 'p2' : 'p1');
-const canReview = g => (REVIEW_FOR_EVERYONE || REVIEW_USERS.includes(S.myHandle)) && reviewable(g) && matchTotals(g).done && matchTotals(g).hist.length > 0;
+/** Deals to review: every scored deal, plus (when someone resigned) the unfinished deal if either player had locked in. */
+function reviewCount(g) {
+  const T = matchTotals(g), n = T.hist.length, P = g.picks && g.picks['d' + (n + 1)];
+  return n + (T.resigned && P && (P.p1 || P.p2) ? 1 : 0);
+}
+const canReview = g => (REVIEW_FOR_EVERYONE || REVIEW_USERS.includes(S.myHandle)) && reviewable(g) && matchTotals(g).done && reviewCount(g) > 0;
 /** The analysis of a finished game, worked out a deal at a time in the background so the screen never freezes. */
 function analysis(g) {
-  const total = matchTotals(g).hist.length;
+  const total = reviewCount(g);
   let a = S.rv[g.id];
   if (!a || a.total !== total) a = S.rv[g.id] = { p1: [], p2: [], n: 0, total, busy: false };
   if (a.n < a.total && !a.busy) {
@@ -1249,11 +1254,10 @@ function renderReview(g) {
   const a = analysis(g), T = matchTotals(g), me = seatOf(g) || 'p1', them = otherSeat(me);
   const side = s => `<div class="who">${avatar(g[s], 'lg')}<span class="wn">${nm(g[s], esc(seatName(g, s)))}</span><span class="big">${pctTxt(accOf(a, s))}<small>%</small></span><span class="sc">${fmt(T[s])} pts</span></div>`;
   const count = (s, l) => a[s].filter(x => x && x.label === l).length;
-  const rows = T.hist.map((_, i) => {
-    const x = a[me][i], y = a[them][i], k = i + 1;
-    return `<button class="drow" data-act="go" data-to="r-${esc(g.id)}.${k}"><span class="k">Deal ${k}</span><span class="p">${chipL(x && x.label)}<small>${esc(seatName(g, me))}${x ? ' · ' + Math.round(x.acc) + '%' : ''}</small></span><span class="p">${chipL(y && y.label)}<small>${esc(seatName(g, them))}${y ? ' · ' + Math.round(y.acc) + '%' : ''}</small></span>${ICON.chev}</button>`;
-  }).join('');
-  return `${backBar('Game review')}
+  const cellR = (s, i) => { const x = a[s][i], done = i < a.n; return `<span class="p">${done && !x ? '<span class="lchip wait">Not played</span>' : chipL(x && x.label)}<small>${esc(seatName(g, s))}${x ? ' · ' + Math.round(x.acc) + '%' : ''}</small></span>`; };
+  const rows = Array.from({ length: a.total }, (_, i) => `<button class="drow" data-act="go" data-to="r-${esc(g.id)}.${i + 1}"><span class="k">Deal ${i + 1}</span>${cellR(me, i)}${cellR(them, i)}${ICON.chev}</button>`).join('');
+  const resignNote = T.resigned ? `<p class="lnote small muted">${esc(seatName(g, T.resigned))} resigned after ${T.hist.length} deal${T.hist.length === 1 ? '' : 's'}.${a.total > T.hist.length ? ' The last deal was never finished, so it shows only what was locked in.' : ''}</p>` : '';
+  return `${backBar('Game review')}${resignNote}
   <div class="rsum">${side(me)}<div class="vs">Accuracy</div>${side(them)}</div>
   ${a.n < a.total ? `<p class="rprog small muted">Working out deal ${a.n + 1} of ${a.total}…</p>` : ''}
   <div class="rtab"><span></span><span class="h n">${esc(seatName(g, me))}</span><span class="h n">${esc(seatName(g, them))}</span>${Object.keys(LBL).map(l => `<span class="rl"><i class="lico" style="--c:${LBL[l][0]}">${LBL[l][1]}</i>${l}</span><span class="n">${count(me, l)}</span><span class="n">${count(them, l)}</span>`).join('')}</div>
@@ -1276,7 +1280,7 @@ function explain(x) {
   return s;
 }
 function renderDealReview(g, k) {
-  const a = analysis(g), T = matchTotals(g), n = T.hist.length;
+  const a = analysis(g), T = matchTotals(g), n = a.total;
   if (k < 1 || k > n) return renderReview(g);
   if (S.rvFor !== g.id) { S.rvFor = g.id; S.rvSeat = seatOf(g) || 'p1'; }
   const seat = S.rvSeat, opp = otherSeat(seat), me = seatOf(g) || 'p1';
@@ -1287,7 +1291,7 @@ function renderDealReview(g, k) {
   for (let j = lo; j <= hi; j++) { const y = a[seat][j - 1]; strip.push(`<button class="d ${j === k ? 'on' : ''}" data-act="go" data-to="r-${esc(g.id)}.${j}" aria-label="Deal ${j}${y ? ', ' + y.label : ''}"><i style="--c:${y ? LBL[y.label][0] : 'rgba(255,255,255,.25)'}">${y ? LBL[y.label][1] : '…'}</i>D${j}</button>`); }
   const nav = `<div class="dnav"><button class="ar" data-act="go" data-to="r-${esc(g.id)}.${k - 1}" ${k > 1 ? '' : 'disabled'} aria-label="Previous deal">‹</button><span class="ds">${strip.join('')}</span><button class="ar" data-act="go" data-to="r-${esc(g.id)}.${k + 1}" ${k < n ? '' : 'disabled'} aria-label="Next deal">›</button></div>`;
   const head = `${backBar(`Deal ${k} of ${n}`)}<div class="seg">${seg}</div>${nav}`;
-  if (!x) return `${head}<div class="empty">${a.n < k ? 'Working out this deal…' : "This deal couldn't be reviewed."}</div>`;
+  if (!x) return `${head}<div class="empty">${a.n < k ? 'Working out this deal…' : k > T.hist.length ? `${esc(seatName(g, seat))} didn't lock in this deal before the game ended.` : "This deal couldn't be reviewed."}</div>`;
   x.g = g;
   const d = dealCards(g.seed, k), who = seatName(g, seat), you = who === 'You';
   const verdict = `<div class="vcard"><div class="vtop">${chipL(x.label, true)}<span class="vacc">${Math.round(x.acc)}<small>% accuracy</small></span></div>
@@ -1301,10 +1305,11 @@ function renderDealReview(g, k) {
     return `<div class="bcard ${same ? '' : 'diff'}"><div class="bhead"><span class="bn">Board ${b + 1}</span><span class="bd">${bd.map(mc).join('')}</span>${same ? '' : '<span class="tag2">CHANGE</span>'}</div>
       <div class="cmp">${cell(you ? 'Yours' : esc(who), x.mine[b], x.mineWp[b], 'lo')}${cell('Best', x.best[b], x.bestWp[b], 'hi')}</div></div>`;
   }).join('');
-  const { real, alt } = whatIf(g, k, seat, x.best), op = g.picks['d' + k][opp];
+  const finished = k <= T.hist.length; // an unfinished deal (after a resign) has no result to show
+  const { real, alt } = finished ? whatIf(g, k, seat, x.best) : {}, op = finished ? g.picks['d' + k][opp] : null;
   const res = w => `<span class="rs ${w === 'tie' ? 't' : w === seat ? 'w' : 'l'}">${w === 'tie' ? 'Tie' : w === seat ? 'Won' : 'Lost'}</span>`;
-  const happened = d.boards.map((bd, b) => { const pr = op.slice(b * 2, b * 2 + 2); return `<div class="hrow"><span class="bn">${b + 1}</span><span class="on">${pr.map(ct).join(' ')} · ${esc(handName(bestOmaha(pr, bd)))}</span>${res(real.boards[b].w)}${res(alt.boards[b].w)}</div>`; }).join('');
-  const oname = seatName(g, opp), diff = alt[seat] - real[seat], luck = real[seat] - x.ev;
+  const happened = !finished ? '' : d.boards.map((bd, b) => { const pr = op.slice(b * 2, b * 2 + 2); return `<div class="hrow"><span class="bn">${b + 1}</span><span class="on">${pr.map(ct).join(' ')} · ${esc(handName(bestOmaha(pr, bd)))}</span>${res(real.boards[b].w)}${res(alt.boards[b].w)}</div>`; }).join('');
+  const oname = seatName(g, opp), diff = finished ? alt[seat] - real[seat] : 0, luck = finished ? real[seat] - x.ev : 0;
   const note = diff > 0 ? `Against ${esc(oname === 'You' ? 'your' : oname + "'s")} actual cards, the best split would have scored ${fmt(diff)} more.`
     : diff < 0 ? `Against ${esc(oname === 'You' ? 'your' : oname + "'s")} actual cards, this split actually did better than the best split would have.`
     : `Against ${esc(oname === 'You' ? 'your' : oname + "'s")} actual cards, the best split would have scored the same.`;
@@ -1314,10 +1319,10 @@ function renderDealReview(g, k) {
   return `${head}${verdict}
   <div class="expl">${explain(x)}</div>
   <div class="sec">Board by board</div>${boards}
-  <div class="sec">What actually happened</div>
+  ${!finished ? `<div class="sec">What actually happened</div><div class="luck">This deal was never finished: ${esc(seatName(g, T.resigned))} resigned before it was played out.</div>` : `<div class="sec">What actually happened</div>
   <div class="hp"><div class="hrow h"><span>Board</span><span>${esc(oname === 'You' ? 'You' : oname)} had</span><span>${you ? 'You' : esc(who)}</span><span>Best split</span></div>${happened}</div>
   <div class="tot"><div>${you ? 'You' : esc(who)} scored<b>${fmt(real[seat])} – ${fmt(real[opp])}</b></div><div>With the best split<b>${fmt(alt[seat])} – ${fmt(alt[opp])}</b></div></div>
-  <div class="luck"><b>${luckTxt}:</b> this split was worth ${x.ev.toFixed(1)} points on average and scored ${fmt(real[seat])}. ${note}</div>
+  <div class="luck"><b>${luckTxt}:</b> this split was worth ${x.ev.toFixed(1)} points on average and scored ${fmt(real[seat])}. ${note}</div>`}
   <div class="sec">Other good splits</div><div class="alts">${alts}</div>`;
 }
 const sameSplit = (a, b) => a.every((p, i) => sameP(p, b[i]));
