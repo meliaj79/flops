@@ -6,7 +6,7 @@
 // 2. For each of your 45 possible pairs on each board, the chance it beats those opponents there.
 // 3. A split's value = expected boards won + the scoop bonus times the chance of winning all 5.
 // 4. Try all 113,400 splits. The gap between yours and the best is what you gave away.
-import { RANKS, SUITS, dealCards, bestOmaha, cmp, SCOOP_BONUS, scoreDeal } from './cards.js?v=44';
+import { RANKS, SUITS, dealCards, bestOmaha, cmp, SCOOP_BONUS, scoreDeal } from './cards.js?v=45';
 
 export const reviewable = g => !!g && (!g.variant || g.variant === 'classic');
 /** Who can see accuracy and Game review while it's being tested. Set REVIEW_FOR_EVERYONE to true to turn it on for all players. */
