@@ -1,11 +1,12 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=43';
-import { connect } from './backend.js?v=43';
-import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=43';
-import { BADGES, HOLDERS } from './badges.js?v=43';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=44';
+import { connect } from './backend.js?v=44';
+import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=44';
+import { BADGES, HOLDERS } from './badges.js?v=44';
+import { reviewable, reviewDeal, whatIf, gameAccuracy } from './review.js?v=44';
 
-const VERSION = '1.0.43';
+const VERSION = '1.0.44';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -18,7 +19,7 @@ const S = {
   drafts: {}, active: {}, sortBy: 'suit', revealed: new Set(),
   practice: null, route: { view: 'home' }, tsub: null, xsub: null, tname: '',
   form: { name: '', handle: '', opp: '', deals: '5', email: '', pw: '' }, editing: null,
-  msgs: {}, csub: null, chatOpen: false, handles: {}, menu: false, race: null, raceNew: false, checks: {},
+  msgs: {}, csub: null, chatOpen: false, handles: {}, menu: false, race: null, raceNew: false, checks: {}, rv: {}, rvFor: null, rvSeat: 'p1',
   // New game: who you picked ('bot' or a player id), the goal, search, and which pop-up is open ('game' | 'goal').
   ng: { variant: 'classic', pick: null, deals: 5, target: 0, searching: false, found: null, modal: null },
   // Customise: your achievement counters (null until loaded), and which item each picker is showing.
@@ -234,6 +235,7 @@ function parseRoute() {
   if (h.startsWith('t-')) return { view: 'tour', id: h.slice(2) };
   if (['practice', 'rules', 'new', 'tours', 'settings', 'look', 'look-bg', 'look-back', 'challenge'].includes(h)) return { view: h };
   if (h.startsWith('c-')) return { view: 'racer', id: h.slice(2) };
+  if (h.startsWith('r-')) { const [id, k] = h.slice(2).split('.'); return { view: 'review', id, k: +k || 0 }; }
   return { view: 'home' };
 }
 function go(hash) { if (location.hash === '#' + hash || (!hash && !location.hash)) onRoute(); else location.hash = hash; }
@@ -302,6 +304,7 @@ function render() {
   else if (v === 'look-bg') html = renderPicker('bg');
   else if (v === 'look-back') html = renderPicker('back');
   else if (v === 'challenge') html = isAdmin() ? renderChallenge() : renderHome();
+  else if (v === 'review') { const g = gameById(S.route.id); html = !g || !canReview(g) ? renderMissing('game') : S.route.k ? renderDealReview(g, S.route.k) : renderReview(g); }
   else if (v === 'racer') html = isAdmin() ? renderRacer(S.route.id) : renderHome();
   else if (v === 'practice') html = renderGame(S.practice);
   else if (v === 'game') { const g = S.games[S.route.id]; html = !g ? renderMissing('match') : isInvite(g) || isClosed(g) ? renderPending(g) : renderGame(g); }
@@ -1107,6 +1110,7 @@ function renderGame(g) {
       <div class="big num">${fmt(mp)} – ${fmt(op)}</div>
       ${scoopMe ? `<div class="scoop">${seat ? 'You' : 'P1'} scooped all five boards · +2</div>` : scoopThem ? `<div class="scoop">${seat ? 'They' : 'P2'} scooped all five boards · +2</div>` : ''}
       ${T.done ? `<div class="verdict">${esc(verdict)}</div>` : ''}${hist}
+      ${T.done && canReview(g) && !peek ? `<button class="btn sm rvbtn" data-act="go" data-to="r-${esc(g.id)}">GAME REVIEW</button>` : ''}
     </div>`;
     goBtn = peek ? '' : T.done ? doneBtn : seat ? `<button class="round go" data-act="next" aria-label="Deal ${k + 1}">NEXT</button>` : '';
   } else if (over) {
@@ -1191,12 +1195,132 @@ function renderEnd(g, T, seat, verdict) {
       <h2 id="endt">${title}</h2>
       <p class="ehow">${how}</p>
       <div class="escore">${side(myId, T[seat], true, T.winner === seat)}<div class="edash">–</div>${side(themId, T[opp], false, T.winner === opp)}</div>
+      ${endAccuracy(g, seat)}
       <div class="ebtns">
+        ${canReview(g) ? `<button class="btn wide" data-act="rvopen" data-id="${esc(g.id)}">GAME REVIEW</button>` : ''}
         ${g.local ? '<button class="btn go wide big" data-act="practice-new">PLAY AGAIN</button>' : '<button class="btn go wide big" data-act="endhome">BACK TO GAMES</button>'}
         <button class="btn ghost wide" data-act="endok">See the cards</button>
       </div>
     </div></div>`;
 }
+
+/* ---------------- game review: accuracy, like chess (plain Flops only) ---------------- */
+const LBL = { Best: ['#33c46b', '★'], Excellent: ['#7ec850', '!'], Good: ['#8fb3c7', '✓'], Inaccuracy: ['#e6b422', '?!'], Mistake: ['#f08a2c', '?'], Blunder: ['#f0436a', '??'] };
+const gameById = id => S.games[id] || (S.practice && S.practice.id === id ? S.practice : null);
+const seatName = (g, seat) => (g[seat] === S.me || g[seat] === 'you' ? 'You' : want(g[seat]));
+const otherSeat = seat => (seat === 'p1' ? 'p2' : 'p1');
+const canReview = g => reviewable(g) && matchTotals(g).done && matchTotals(g).hist.length > 0;
+/** The analysis of a finished game, worked out a deal at a time in the background so the screen never freezes. */
+function analysis(g) {
+  const total = matchTotals(g).hist.length;
+  let a = S.rv[g.id];
+  if (!a || a.total !== total) a = S.rv[g.id] = { p1: [], p2: [], n: 0, total, busy: false };
+  if (a.n < a.total && !a.busy) {
+    a.busy = true;
+    const step = () => {
+      if (S.rv[g.id] !== a) return;
+      const k = a.n + 1;
+      try { a.p1.push(reviewDeal(g, k, 'p1')); a.p2.push(reviewDeal(g, k, 'p2')); } catch (err) { console.warn('Review failed', err); a.p1.push(null); a.p2.push(null); }
+      a.n++;
+      if (a.n < a.total) setTimeout(step, 0); else a.busy = false;
+      const v = S.route.view;
+      if ((v === 'review' && S.route.id === g.id) || S.endModal === g.id) { if (a.n === a.total || a.n % 5 === 0) render(); }
+    };
+    setTimeout(step, 30);
+  }
+  return a;
+}
+const accOf = (a, seat) => gameAccuracy(a[seat].filter(Boolean));
+const pctTxt = x => (x == null ? '…' : x.toFixed(1));
+const chipL = (l, big) => (l ? `<span class="lchip ${big ? 'big' : ''}" style="--c:${LBL[l][0]}"><i>${LBL[l][1]}</i>${l}</span>` : '<span class="lchip wait">…</span>');
+const mc = c => `<span class="mc s-${c[1]}">${c[0] === 'T' ? '10' : c[0]}<b>${SYM[c[1]]}</b></span>`;
+const ct = c => `<span class="ct s-${c[1]}">${c[0] === 'T' ? '10' : c[0]}${SYM[c[1]]}</span>`;
+const pct = x => Math.round(x * 100) + '%';
+const sameP = (a, b) => a.slice().sort().join() === b.slice().sort().join();
+
+/** Accuracy row on the match-over pop-up. */
+function endAccuracy(g, seat) {
+  if (!canReview(g)) return '';
+  const a = analysis(g), o = otherSeat(seat);
+  const ready = a.n === a.total; // long games fill in over a few seconds: show the number once it's final
+  return `<div class="eacc"><div class="v hi">${pctTxt(ready ? accOf(a, seat) : null)}<small>%</small></div><div class="mid">Accuracy</div><div class="v">${pctTxt(ready ? accOf(a, o) : null)}<small>%</small></div></div>`;
+}
+function renderReview(g) {
+  const a = analysis(g), T = matchTotals(g), me = seatOf(g) || 'p1', them = otherSeat(me);
+  const side = s => `<div class="who">${avatar(g[s], 'lg')}<span class="wn">${nm(g[s], esc(seatName(g, s)))}</span><span class="big">${pctTxt(accOf(a, s))}<small>%</small></span><span class="sc">${fmt(T[s])} pts</span></div>`;
+  const count = (s, l) => a[s].filter(x => x && x.label === l).length;
+  const rows = T.hist.map((_, i) => {
+    const x = a[me][i], y = a[them][i], k = i + 1;
+    return `<button class="drow" data-act="go" data-to="r-${esc(g.id)}.${k}"><span class="k">Deal ${k}</span><span class="p">${chipL(x && x.label)}<small>${esc(seatName(g, me))}${x ? ' · ' + Math.round(x.acc) + '%' : ''}</small></span><span class="p">${chipL(y && y.label)}<small>${esc(seatName(g, them))}${y ? ' · ' + Math.round(y.acc) + '%' : ''}</small></span>${ICON.chev}</button>`;
+  }).join('');
+  return `${backBar('Game review')}
+  <div class="rsum">${side(me)}<div class="vs">Accuracy</div>${side(them)}</div>
+  ${a.n < a.total ? `<p class="rprog small muted">Working out deal ${a.n + 1} of ${a.total}…</p>` : ''}
+  <div class="rtab"><span></span><span class="h n">${esc(seatName(g, me))}</span><span class="h n">${esc(seatName(g, them))}</span>${Object.keys(LBL).map(l => `<span class="rl"><i class="lico" style="--c:${LBL[l][0]}">${LBL[l][1]}</i>${l}</span><span class="n">${count(me, l)}</span><span class="n">${count(them, l)}</span>`).join('')}</div>
+  <p class="lnote small muted">Accuracy judges each split on what the player could see: their 10 cards and the 5 boards, not their opponent's cards. A good split can still lose to lucky cards.</p>
+  <div class="listhead">Deals</div><div class="rows">${rows}</div>`;
+}
+/** Why the best split is better, in a sentence or two, from the win chances. */
+function explain(x) {
+  if (x.loss < 0.02) return 'You found the best split for this deal.';
+  let worst = -1, drop = 0, gain = -1, up = 0;
+  for (let b = 0; b < 5; b++) {
+    const dlt = x.bestWp[b] - x.mineWp[b];
+    if (dlt > drop) { drop = dlt; worst = b; }
+    if (-dlt > up) { up = -dlt; gain = b; }
+  }
+  if (worst < 0) return 'Your split was close to the best: the difference is in the chance of winning all five boards.';
+  const d = dealCards(x.g.seed, x.k), bw = d.boards[worst];
+  let s = `On <b>board ${worst + 1}</b>, ${x.best[worst].map(ct).join(' ')} makes ${esc(handName(bestOmaha(x.best[worst], bw)))} and wins <b>${pct(x.bestWp[worst])}</b> of the time. Your ${x.mine[worst].map(ct).join(' ')} made ${esc(handName(bestOmaha(x.mine[worst], bw)))} (<b>${pct(x.mineWp[worst])}</b>).`;
+  if (gain >= 0 && up > 0.03) s += ` Your split did better on board ${gain + 1} (${pct(x.bestWp[gain])} → ${pct(x.mineWp[gain])}), but not enough to make up for it.`;
+  return s;
+}
+function renderDealReview(g, k) {
+  const a = analysis(g), T = matchTotals(g), n = T.hist.length;
+  if (k < 1 || k > n) return renderReview(g);
+  if (S.rvFor !== g.id) { S.rvFor = g.id; S.rvSeat = seatOf(g) || 'p1'; }
+  const seat = S.rvSeat, opp = otherSeat(seat), me = seatOf(g) || 'p1';
+  const x = a[seat][k - 1];
+  const seg = [me, otherSeat(me)].map(s => `<button class="${s === seat ? 'on' : ''}" data-act="rvseat" data-s="${s}" aria-pressed="${s === seat}">${esc(seatName(g, s))}</button>`).join('');
+  const lo = Math.max(1, Math.min(k - 3, n - 6)), hi = Math.min(n, lo + 6);
+  const strip = [];
+  for (let j = lo; j <= hi; j++) { const y = a[seat][j - 1]; strip.push(`<button class="d ${j === k ? 'on' : ''}" data-act="go" data-to="r-${esc(g.id)}.${j}" aria-label="Deal ${j}${y ? ', ' + y.label : ''}"><i style="--c:${y ? LBL[y.label][0] : 'rgba(255,255,255,.25)'}">${y ? LBL[y.label][1] : '…'}</i>D${j}</button>`); }
+  const nav = `<div class="dnav"><button class="ar" data-act="go" data-to="r-${esc(g.id)}.${k - 1}" ${k > 1 ? '' : 'disabled'} aria-label="Previous deal">‹</button><span class="ds">${strip.join('')}</span><button class="ar" data-act="go" data-to="r-${esc(g.id)}.${k + 1}" ${k < n ? '' : 'disabled'} aria-label="Next deal">›</button></div>`;
+  const head = `${backBar(`Deal ${k} of ${n}`)}<div class="seg">${seg}</div>${nav}`;
+  if (!x) return `${head}<div class="empty">${a.n < k ? 'Working out this deal…' : "This deal couldn't be reviewed."}</div>`;
+  x.g = g;
+  const d = dealCards(g.seed, k), who = seatName(g, seat), you = who === 'You';
+  const verdict = `<div class="vcard"><div class="vtop">${chipL(x.label, true)}<span class="vacc">${Math.round(x.acc)}<small>% accuracy</small></span></div>
+    <div class="vline"><span>${you ? 'Your' : esc(who) + "'s"} split</span>${x.ev.toFixed(2)} pts on average</div>
+    <div class="vline"><span>Best split</span>${x.bestEv.toFixed(2)} pts on average</div>
+    <div class="vline"><span>Gave away</span>${x.loss.toFixed(2)} pts</div>
+    <div class="vrank">Ranked #${x.rank.toLocaleString('en')} of ${x.total.toLocaleString('en')} possible splits.</div></div>`;
+  const boards = d.boards.map((bd, b) => {
+    const same = sameP(x.mine[b], x.best[b]);
+    const cell = (h, pr, wp, cls) => `<div class="cell"><span class="h">${h}</span><span class="pr">${pr.map(mc).join('')}</span><span class="nm2">${esc(handName(bestOmaha(pr, bd)))}</span><span class="wp"><span class="wbar ${same ? '' : cls}"><i style="width:${Math.round(wp * 100)}%"></i></span>${pct(wp)}</span></div>`;
+    return `<div class="bcard ${same ? '' : 'diff'}"><div class="bhead"><span class="bn">Board ${b + 1}</span><span class="bd">${bd.map(mc).join('')}</span>${same ? '' : '<span class="tag2">CHANGE</span>'}</div>
+      <div class="cmp">${cell(you ? 'Yours' : esc(who), x.mine[b], x.mineWp[b], 'lo')}${cell('Best', x.best[b], x.bestWp[b], 'hi')}</div></div>`;
+  }).join('');
+  const { real, alt } = whatIf(g, k, seat, x.best), op = g.picks['d' + k][opp];
+  const res = w => `<span class="rs ${w === 'tie' ? 't' : w === seat ? 'w' : 'l'}">${w === 'tie' ? 'Tie' : w === seat ? 'Won' : 'Lost'}</span>`;
+  const happened = d.boards.map((bd, b) => { const pr = op.slice(b * 2, b * 2 + 2); return `<div class="hrow"><span class="bn">${b + 1}</span><span class="on">${pr.map(ct).join(' ')} · ${esc(handName(bestOmaha(pr, bd)))}</span>${res(real.boards[b].w)}${res(alt.boards[b].w)}</div>`; }).join('');
+  const oname = seatName(g, opp), diff = alt[seat] - real[seat], luck = real[seat] - x.ev;
+  const note = diff > 0 ? `Against ${esc(oname === 'You' ? 'your' : oname + "'s")} actual cards, the best split would have scored ${fmt(diff)} more.`
+    : diff < 0 ? `Against ${esc(oname === 'You' ? 'your' : oname + "'s")} actual cards, this split actually did better than the best split would have.`
+    : `Against ${esc(oname === 'You' ? 'your' : oname + "'s")} actual cards, the best split would have scored the same.`;
+  const luckTxt = luck >= 1 ? 'Lucky' : luck <= -1 ? 'Unlucky' : 'About as expected';
+  const alts = x.top.map((t, i) => `<div class="alt ${sameSplit(t.pairs, x.mine) ? 'mine' : ''}"><span class="k">#${i + 1}</span><span class="ps">${t.pairs.map(p => `<span>${p.map(ct).join('')}</span>`).join('')}</span><span class="v">${t.ev.toFixed(2)}</span></div>`).join('')
+    + (x.top.some(t => sameSplit(t.pairs, x.mine)) ? '' : `<div class="alt mine"><span class="k">${you ? 'You' : '#' + x.rank.toLocaleString('en')}</span><span class="ps">${x.mine.map(p => `<span>${p.map(ct).join('')}</span>`).join('')}</span><span class="v">${x.ev.toFixed(2)}</span></div>`);
+  return `${head}${verdict}
+  <div class="expl">${explain(x)}</div>
+  <div class="sec">Board by board</div>${boards}
+  <div class="sec">What actually happened</div>
+  <div class="hp"><div class="hrow h"><span>Board</span><span>${esc(oname === 'You' ? 'You' : oname)} had</span><span>${you ? 'You' : esc(who)}</span><span>Best split</span></div>${happened}</div>
+  <div class="tot"><div>${you ? 'You' : esc(who)} scored<b>${fmt(real[seat])} – ${fmt(real[opp])}</b></div><div>With the best split<b>${fmt(alt[seat])} – ${fmt(alt[opp])}</b></div></div>
+  <div class="luck"><b>${luckTxt}:</b> this split was worth ${x.ev.toFixed(1)} points on average and scored ${fmt(real[seat])}. ${note}</div>
+  <div class="sec">Other good splits</div><div class="alts">${alts}</div>`;
+}
+const sameSplit = (a, b) => a.every((p, i) => sameP(p, b[i]));
 
 /* ---------------- tournaments ---------------- */
 function standings(t) {
@@ -1400,6 +1524,8 @@ async function act(a, el, e) {
   switch (a) {
     case 'badge': showBadge(el); return;
     case 'rcheck': checkRacer(el.dataset.id); return;
+    case 'rvopen': if (S.endModal) markEndSeen(S.endModal); S.endModal = null; return go('r-' + el.dataset.id);
+    case 'rvseat': S.rvSeat = el.dataset.s === 'p2' ? 'p2' : 'p1'; return render();
     case 'go': return go(el.dataset.to || '');
     case 'back': return history.length > 1 ? history.back() : go('');
     case 'practice': startPractice(S.ng.deals, S.ng.target, S.ng.variant); return go('practice');
