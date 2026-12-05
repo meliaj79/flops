@@ -4,7 +4,7 @@ import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards
 import { connect } from './backend.js?v=44';
 import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=44';
 import { BADGES, HOLDERS } from './badges.js?v=44';
-import { reviewable, reviewDeal, whatIf, gameAccuracy } from './review.js?v=44';
+import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS } from './review.js?v=44';
 
 const VERSION = '1.0.44';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
@@ -1209,7 +1209,7 @@ const LBL = { Best: ['#33c46b', '★'], Excellent: ['#7ec850', '!'], Good: ['#8f
 const gameById = id => S.games[id] || (S.practice && S.practice.id === id ? S.practice : null);
 const seatName = (g, seat) => (g[seat] === S.me || g[seat] === 'you' ? 'You' : want(g[seat]));
 const otherSeat = seat => (seat === 'p1' ? 'p2' : 'p1');
-const canReview = g => reviewable(g) && matchTotals(g).done && matchTotals(g).hist.length > 0;
+const canReview = g => (REVIEW_FOR_EVERYONE || REVIEW_USERS.includes(S.myHandle)) && reviewable(g) && matchTotals(g).done && matchTotals(g).hist.length > 0;
 /** The analysis of a finished game, worked out a deal at a time in the background so the screen never freezes. */
 function analysis(g) {
   const total = matchTotals(g).hist.length;

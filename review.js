@@ -9,6 +9,9 @@
 import { RANKS, SUITS, dealCards, bestOmaha, cmp, SCOOP_BONUS, scoreDeal } from './cards.js?v=44';
 
 export const reviewable = g => !!g && (!g.variant || g.variant === 'classic');
+/** Who can see accuracy and Game review while it's being tested. Set REVIEW_FOR_EVERYONE to true to turn it on for all players. */
+export const REVIEW_FOR_EVERYONE = false;
+export const REVIEW_USERS = ['jack'];
 
 /** Same seed, same answer: both phones (and every re-open) agree on the numbers. */
 function rng(str) {
