@@ -1,12 +1,12 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=46';
-import { connect } from './backend.js?v=46';
-import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=46';
-import { BADGES, HOLDERS } from './badges.js?v=46';
-import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS, AUTOSPLIT_USERS, bestSplit } from './review.js?v=46';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=47';
+import { connect } from './backend.js?v=47';
+import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=47';
+import { BADGES, HOLDERS } from './badges.js?v=47';
+import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS, AUTOSPLIT_USERS, bestSplit } from './review.js?v=47';
 
-const VERSION = '1.0.46';
+const VERSION = '1.0.47';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -1134,7 +1134,8 @@ function renderGame(g) {
     bottom = `<div class="hand">${sortHand(hand).map(c => cardHTML(c, placed.has(c) ? 'used' : '', placed.has(c) || locked ? 'aria-disabled="true"' : `role="button" tabindex="0" data-act="place" data-card="${c}"`)).join('')}</div>`;
     if (locked) { hint = `Waiting for ${esc(want(themId))}…`; goBtn = '<button class="round go done" disabled aria-label="Locked in">✓</button>'; }
     else {
-      hint = full ? 'Ready to set' : `Board ${active + 1}: pick ${draft[active * 2] ? 1 : 2}`;
+      // In Developer mode the split is placed for you, so the hint stays on 'Thinking…' (what your opponent sees) instead of 'Ready to set'.
+      hint = full ? (devMode() ? 'Thinking…' : 'Ready to set') : `Board ${active + 1}: pick ${draft[active * 2] ? 1 : 2}`;
       goBtn = `<button class="round go" data-act="lock" ${full ? '' : 'disabled'} aria-label="Lock in your boards">SET</button>`;
     }
   } else {

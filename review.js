@@ -7,7 +7,7 @@
 // 2. Every one of your 113,400 splits is played against every one of those hands, scoop bonus included.
 // 3. A split's value is how many points ahead of the opponent it finishes on average.
 //    The gap between yours and the best is what you gave away.
-import { RANKS, SUITS, dealCards, bestOmaha, SCOOP_BONUS, scoreDeal } from './cards.js?v=46';
+import { RANKS, SUITS, dealCards, bestOmaha, SCOOP_BONUS, scoreDeal } from './cards.js?v=47';
 
 export const reviewable = g => !!g && (!g.variant || g.variant === 'classic');
 /** Who can see accuracy and Game review while it's being tested. Set REVIEW_FOR_EVERYONE to true to turn it on for all players. */
