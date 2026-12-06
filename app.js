@@ -1,6 +1,6 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, handKind, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=49';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, handKind, royalty, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=49';
 import { connect } from './backend.js?v=49';
 import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=49';
 import { BADGES, HOLDERS } from './badges.js?v=49';
@@ -1103,12 +1103,14 @@ function renderGame(g) {
     }
     if (seat) {
       const mine = [draft[i * 2], draft[i * 2 + 1]];
-      const preview = mine[0] && mine[1] ? handName(bestOmaha(mine, fog ? b.slice(0, FOG_SHOWN) : b)) : '';
+      const pv = mine[0] && mine[1] ? bestOmaha(mine, fog ? b.slice(0, FOG_SHOWN) : b) : null;
+      // Royal Flops: the full hand while placing cards, then the general hand and any royalty once you've locked in.
+      const preview = !pv ? '' : isRoyal(g) && locked ? `${esc(handKind(pv))}${royalty(pv) ? ` <b class="roy">+${royalty(pv)}</b>` : ''}` : esc(handName(pv));
       const isActive = editing && i === active;
       const slots = mine.map((c, j) => (c ? cardHTML(c, '', locked ? '' : `role="button" tabindex="0" data-act="unplace" data-slot="${i * 2 + j}" aria-label="Take back"`) : cardHTML(null))).join('');
       return `<div class="brow ${isActive ? 'active' : ''}" ${locked ? '' : `role="button" tabindex="0" data-act="board" data-b="${i}" aria-label="Board ${i + 1}"`}>
         <div class="bn">${i + 1}</div>${boardCards}<div class="pair mine">${slots}</div>
-        <div class="hn"><span></span><span>${esc(preview)}</span></div></div>`;
+        <div class="hn"><span></span><span>${preview}</span></div></div>`;
     }
     return `<div class="brow"><div class="bn">${i + 1}</div>${boardCards}<div class="pair">${backs(2)}</div><div class="hn"></div></div>`;
   }).join('');
