@@ -1,12 +1,12 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=48';
-import { connect } from './backend.js?v=48';
-import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=48';
-import { BADGES, HOLDERS } from './badges.js?v=48';
-import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS, AUTOSPLIT_USERS, bestSplit } from './review.js?v=48';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, handKind, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=49';
+import { connect } from './backend.js?v=49';
+import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=49';
+import { BADGES, HOLDERS } from './badges.js?v=49';
+import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS, AUTOSPLIT_USERS, bestSplit } from './review.js?v=49';
 
-const VERSION = '1.0.48';
+const VERSION = '1.0.49';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -40,9 +40,10 @@ const GAMES = {
   classic: { name: 'Flops', sub: '10 cards · 5 boards', color: 'var(--go)' },
   jokers: { name: 'Jokers Wild', sub: 'Flops + 2 wild jokers', color: '#8b5cf6' },
   fog: { name: 'Fog of War', sub: 'Turn + River Hidden', color: '#4f6b80' },
+  royal: { name: 'Royal Flops', sub: 'Flops with added royalties', cls: 'gold' },
 };
 const variantOf = g => (g && GAMES[g.variant] && g.variant !== 'classic' ? g.variant : 'classic');
-/** Royal Flops (coming soon): a dark crown, shown on a gold circle. */
+/** Royal Flops: a dark crown, shown on a gold circle. */
 const ROYAL_ICON = '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path fill="#5a3d00" d="M3 8.5l4.2 3.6L12 5l4.8 7.1L21 8.5 19.3 18H4.7z"/><rect x="4.7" y="19" width="14.6" height="2" rx="1" fill="#5a3d00"/><circle cx="3" cy="8" r="1.6" fill="#5a3d00"/><circle cx="12" cy="4.4" r="1.6" fill="#5a3d00"/><circle cx="21" cy="8" r="1.6" fill="#5a3d00"/></svg>';
 /** Big 2 (coming soon): three cards fanned like a hand, the front one a 2 of spades. */
 const BIG2_ICON = '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><g transform="rotate(-22 9 13)"><rect x="3" y="4.5" width="10" height="15" rx="2" fill="#fff" opacity=".4"/></g><g transform="rotate(-6 11 12)"><rect x="5.5" y="4" width="10" height="15" rx="2" fill="#fff" opacity=".65"/></g><g transform="rotate(10 15 12)"><rect x="9.5" y="4" width="10" height="15" rx="2" fill="#fff"/><text x="12.3" y="9.9" text-anchor="middle" font-family="Nunito, sans-serif" font-weight="900" font-size="5.6" fill="#0b2a3d">2</text><path d="M12 7.2c1.6 1.6 3 2.6 3 3.9a1.6 1.6 0 0 1-2.6 1.2l.5 1.9h-1.8l.5-1.9A1.6 1.6 0 0 1 9 11.1c0-1.3 1.4-2.3 3-3.9z" fill="#0b2a3d" transform="translate(6.6 6.3) scale(.7)"/></g></svg>';
@@ -50,6 +51,7 @@ const FOG_ICON = '<svg class="fogicon" viewBox="0 0 24 24" width="30" height="30
 /** Fog of War: the last 2 cards of every board stay face down until the reveal. */
 const FOG_SHOWN = 3;
 const isFog = g => variantOf(g) === 'fog';
+const isRoyal = g => variantOf(g) === 'royal';
 const gameName = g => GAMES[variantOf(g)].name;
 /** "Jokers Wild · " in front of game details (nothing for plain Flops). */
 const variantTag = g => (variantOf(g) === 'classic' ? '' : GAMES[variantOf(g)].name + ' · ');
@@ -678,9 +680,8 @@ function renderModal() {
     <div class="mcard" role="dialog" aria-label="Select game">
       <div class="mhead"><button class="iconbtn" data-act="modal" data-m="" aria-label="Close">${ICON.x}</button><h2>Select Game</h2><span></span></div>
       <div class="shead">Games</div>
-      ${Object.entries(GAMES).map(([v, gm]) => { const on = S.ng.variant === v; return `<button class="grow-row pick" data-act="variant" data-v="${v}" role="radio" aria-checked="${on}"><span class="av lg" style="background:${gm.color}" aria-hidden="true">${v === 'jokers' ? '<span class="jkicon">★</span>' : v === 'fog' ? FOG_ICON : ICON.cards}</span><div class="gi"><div class="t n">${gm.name}</div><div class="s h">${gm.sub}</div></div>${radio(on)}</button>`; }).join('')}
+      ${Object.entries(GAMES).map(([v, gm]) => { const on = S.ng.variant === v; return `<button class="grow-row pick" data-act="variant" data-v="${v}" role="radio" aria-checked="${on}"><span class="av lg ${gm.cls || ''}" ${gm.color ? `style="background:${gm.color}"` : ''} aria-hidden="true">${v === 'jokers' ? '<span class="jkicon">★</span>' : v === 'fog' ? FOG_ICON : v === 'royal' ? ROYAL_ICON : ICON.cards}</span><div class="gi"><div class="t n">${gm.name}</div><div class="s h">${gm.sub}</div></div>${radio(on)}</button>`; }).join('')}
       <div class="shead">Coming soon</div>
-      <div class="grow-row soon" aria-label="Royal Flops, coming soon"><span class="av lg gold" aria-hidden="true">${ROYAL_ICON}</span><div class="gi"><div class="t n">Royal Flops</div><div class="s h">Flops with added royalties</div></div></div>
       <div class="grow-row soon" aria-label="Big 2, coming soon"><span class="av lg" style="background:#e8365d" aria-hidden="true">${BIG2_ICON}</span><div class="gi"><div class="t n">Big 2</div><div class="s h">Shed your cards · 2s are high</div></div></div>
       <div class="mfoot"><button class="btn go wide big" data-act="gamecontinue">CONTINUE ›</button></div>
     </div></div>`;
@@ -982,6 +983,7 @@ function renderRules(full) {
     <p>Like Omaha, every board's hand uses <b>exactly two</b> of your cards and <b>exactly three</b> board cards.</p>
     <p>Each board you win is <b>1 point</b>. A tied board gives each player 0.5. Win all five and you <b>scoop</b>: +2 bonus, 7 points total.</p>
     <p><b>Jokers Wild</b> is Flops with <b>two jokers</b> shuffled into the deck. A joker in your hand or on a board is wild: it automatically becomes whichever card gives you the <b>best normal poker hand</b>. It can't copy a card that's already in that hand, so there's no five of a kind; the best hand is still a royal flush.</p>
+    <p><b>Royal Flops</b> is Flops with <b>royalties</b>: bonus points for big hands. A <b>full house</b> is +1, <b>four of a kind</b> +2, a <b>straight flush</b> +3 and a <b>royal flush</b> +5. You get the royalty on that board whether you win, lose or tie it, and both players get theirs. Winning the board and the scoop bonus count as usual.</p>
     <p><b>Fog of War</b> is Flops where only the <b>first three cards</b> of each board are face up. The last two stay <b>face down</b> until both players have set, then flip over and the boards are scored as normal.</p>
     <p class="muted">To play: tap a board to select it, then tap two cards from your hand. Tap a placed card to take it back. Tap SET when all five boards are filled. Hands are revealed once both players have set.</p>
   </div></section>`;
@@ -1088,20 +1090,26 @@ function renderGame(g) {
       const mv = mySeat === 'p2' ? br.c : br.a, ov = mySeat === 'p2' ? br.a : br.c;
       const myPair = P[mySeat].slice(i * 2, i * 2 + 2), opPair = P[opSeat].slice(i * 2, i * 2 + 2);
       const iw = br.w === mySeat, ow = br.w === opSeat;
-      const tag = br.w === 'tie' ? '<span class="res t" title="Tied">T</span>' : iw ? `<span class="res w" title="${meLabel} won">W</span>` : `<span class="res l" title="${themLabel} won">L</span>`;
-      return `<div class="brow rev">
+      const royal = isRoyal(g), rc = br.w === 'tie' ? 't' : iw ? 'w' : 'l', rt = br.w === 'tie' ? 'Tied' : iw ? `${meLabel} won` : `${themLabel} won`;
+      // Royal Flops: your points on this board in place of W/T/L, in the same colours.
+      const tag = royal ? `<span class="res ${rc} num" title="${rt} · ${fmt(mySeat === 'p2' ? br.pc : br.pa)} pts">${fmt(mySeat === 'p2' ? br.pc : br.pa)}</span>` : `<span class="res ${rc}" title="${rt}">${rc.toUpperCase()}</span>`;
+      // Royal Flops shows the general hand ("Full house") and any royalty in gold ("+1"); the others show the full hand.
+      const hand = (v, r) => royal ? `${esc(handKind(v))}${r ? ` <b class="roy">+${r}</b>` : ''}` : esc(handName(v));
+      const myR = mySeat === 'p2' ? br.rc : br.ra, opR = mySeat === 'p2' ? br.ra : br.rc;
+      return `<div class="brow rev ${royal ? 'royal' : ''}">
         <div class="bn">${tag}</div>
         <div class="pair">${opPair.map(c => cardHTML(c, 'flip')).join('')}</div>${boardCards}<div class="pair mine">${myPair.map(c => cardHTML(c, 'flip')).join('')}</div>
-        <div class="hn"><span class="${ow ? 'win' : ''}">${themLabel}: ${esc(handName(ov))}</span><span class="${iw ? 'win' : ''}">${meLabel}: ${esc(handName(mv))}</span></div></div>`;
+        <div class="hn"><span class="${ow ? 'win' : ''}">${themLabel}: ${hand(ov, opR)}</span><span class="${iw ? 'win' : ''}">${meLabel}: ${hand(mv, myR)}</span></div></div>`;
     }
     if (seat) {
       const mine = [draft[i * 2], draft[i * 2 + 1]];
-      const preview = mine[0] && mine[1] ? handName(bestOmaha(mine, fog ? b.slice(0, FOG_SHOWN) : b)) : '';
+      // The full hand until the reveal, in every game. Royal Flops only switches to the general hand and its royalty once both players have locked in and the cards are shown.
+      const preview = mine[0] && mine[1] ? esc(handName(bestOmaha(mine, fog ? b.slice(0, FOG_SHOWN) : b))) : '';
       const isActive = editing && i === active;
       const slots = mine.map((c, j) => (c ? cardHTML(c, '', locked ? '' : `role="button" tabindex="0" data-act="unplace" data-slot="${i * 2 + j}" aria-label="Take back"`) : cardHTML(null))).join('');
       return `<div class="brow ${isActive ? 'active' : ''}" ${locked ? '' : `role="button" tabindex="0" data-act="board" data-b="${i}" aria-label="Board ${i + 1}"`}>
         <div class="bn">${i + 1}</div>${boardCards}<div class="pair mine">${slots}</div>
-        <div class="hn"><span></span><span>${esc(preview)}</span></div></div>`;
+        <div class="hn"><span></span><span>${preview}</span></div></div>`;
     }
     return `<div class="brow"><div class="bn">${i + 1}</div>${boardCards}<div class="pair">${backs(2)}</div><div class="hn"></div></div>`;
   }).join('');

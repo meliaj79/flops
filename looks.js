@@ -1,7 +1,7 @@
 // Customise: table backgrounds, card backs, and the achievements that unlock them.
 // Achievements only count matches against real players, and only matches started after the
 // player's counters were created (ach.since), so everyone starts from zero.
-import { matchTotals } from './cards.js?v=48';
+import { matchTotals } from './cards.js?v=49';
 
 /** Table backgrounds. Ocean is the app's own look. base: a plain colour the list rows and panels are shaded from. */
 export const BGS = {
@@ -38,7 +38,7 @@ export const TESTERS = ['jack'];
 export const ADMINS = ['jack'];
 
 /* ---------------- achievements ---------------- */
-const MODES = ['classic', 'jokers', 'fog'];
+const MODES = ['classic', 'jokers', 'fog', 'royal'];
 const maxLoss = a => Math.max(0, ...Object.values(a.losses || {}));
 /** What unlocks each item. Items not listed are free. have(a) reads the player's counters. */
 export const GOALS = {

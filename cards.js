@@ -139,23 +139,29 @@ export const newId = p => p + Array.from(crypto.getRandomValues(new Uint8Array(9
 export const SCOOP_BONUS = 2;
 export const TIE_SPLIT = 0.5;
 
-/** Score deal k. Returns null until both players have locked in. picks are 10 cards: [b1a, b1b, b2a, b2b, ...]. */
+/* ---------- Royal Flops: bonus points (royalties) for big hands ---------- */
+/** Royalty for a hand: full house 1, four of a kind 2, straight flush 3, royal flush 5. Paid win, lose or tie. */
+export const royalty = v => (v[0] === 8 ? (v[1] === 14 ? 5 : 3) : v[0] === 7 ? 2 : v[0] === 6 ? 1 : 0);
+/** The hand's general name, e.g. 'Full house' (Royal Flops shows this for royalty hands instead of 'Nines full of Tens'). */
+export const handKind = v => (v[0] === 8 ? (v[1] === 14 ? 'Royal flush' : 'Straight flush') : ['High card', 'Pair', 'Two pair', 'Three of a kind', 'Straight', 'Flush', 'Full house', 'Four of a kind'][v[0]]);
+
+/** Score deal k. Returns null until both players have locked in. picks are 10 cards: [b1a, b1b, b2a, b2b, ...].
+    Each board has its winner (w) and each player's points on it (pa for p1, pc for p2).
+    Royal Flops (variant 'royal') adds each player's royalty (ra, rc) to their points on every board, win, lose or tie. */
 export function scoreDeal(g, k) {
   const P = g.picks && g.picks['d' + k];
   if (!P || !P.p1 || !P.p2) return null;
-  const d = dealCards(g.seed, k, g.variant);
+  const d = dealCards(g.seed, k, g.variant), royal = g.variant === 'royal';
   const boards = d.boards.map((b, i) => {
     const a = bestOmaha(P.p1.slice(i * 2, i * 2 + 2), b);
     const c = bestOmaha(P.p2.slice(i * 2, i * 2 + 2), b);
-    const r = cmp(a, c);
-    return { a, c, w: r > 0 ? 'p1' : r < 0 ? 'p2' : 'tie' };
+    const r = cmp(a, c), w = r > 0 ? 'p1' : r < 0 ? 'p2' : 'tie';
+    const ra = royal ? royalty(a) : 0, rc = royal ? royalty(c) : 0;
+    const pa = (w === 'p1' ? 1 : w === 'tie' ? TIE_SPLIT : 0) + ra, pc = (w === 'p2' ? 1 : w === 'tie' ? TIE_SPLIT : 0) + rc;
+    return { a, c, w, ra, rc, pa, pc };
   });
   let p1 = 0, p2 = 0;
-  boards.forEach(b => {
-    if (b.w === 'p1') p1++;
-    else if (b.w === 'p2') p2++;
-    else { p1 += TIE_SPLIT; p2 += TIE_SPLIT; }
-  });
+  boards.forEach(b => { p1 += b.pa; p2 += b.pc; });
   let scoop = null;
   if (boards.every(b => b.w === 'p1')) { p1 += SCOOP_BONUS; scoop = 'p1'; }
   if (boards.every(b => b.w === 'p2')) { p2 += SCOOP_BONUS; scoop = 'p2'; }

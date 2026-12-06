@@ -171,6 +171,10 @@ body.playing .wrap{padding-block:0;padding-left:max(14px, env(safe-area-inset-le
 .res.w{background:var(--win);color:var(--navy)}
 .res.l{background:rgba(0,30,50,.3);color:var(--lose)}
 .res.t{background:var(--tie);color:var(--navy)}
+/* Royal Flops: points on each board in place of W/T/L, and royalties in gold */
+.res.num{display:inline-block;min-width:26px;text-align:center;padding:2px 3px}
+.brow.rev.royal{--cw:min(calc((100cqw - 96px) / 9), calc((20cqh - 26px) / 1.4), 44px);grid-template-columns:28px auto auto auto;column-gap:9px}
+.roy{color:#ffd54a;font-weight:900}
 
 .round{flex:none;width:58px;height:58px;border-radius:50%;border:0;display:grid;place-items:center;font-weight:900;font-size:15px;letter-spacing:.04em;position:relative;padding:0}
 .round.go{font-size:13px;letter-spacing:0;background:transparent;color:var(--ink);box-shadow:inset 0 0 0 3px var(--ink)}
