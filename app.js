@@ -1,12 +1,12 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=47';
-import { connect } from './backend.js?v=47';
-import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=47';
-import { BADGES, HOLDERS } from './badges.js?v=47';
-import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS, AUTOSPLIT_USERS, bestSplit } from './review.js?v=47';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=48';
+import { connect } from './backend.js?v=48';
+import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=48';
+import { BADGES, HOLDERS } from './badges.js?v=48';
+import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS, AUTOSPLIT_USERS, bestSplit } from './review.js?v=48';
 
-const VERSION = '1.0.47';
+const VERSION = '1.0.48';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -1118,11 +1118,10 @@ function renderGame(g) {
     const mp = result[mySeat], op = result[opSeat];
     const scoopMe = result.scoop === mySeat, scoopThem = result.scoop && !scoopMe;
     hint = `${fmt(mp)} this deal`;
-    const hist = T.hist.length > 1 ? `<div class="sub num">${T.hist.map((h, i) => `D${i + 1} ${fmt(h[mySeat])}–${fmt(h[opSeat])}${h.scoop ? '*' : ''}`).join(' · ')}</div>` : '';
     bottom = `<div class="summary">
       <div class="big num">${fmt(mp)} – ${fmt(op)}</div>
       ${scoopMe ? `<div class="scoop">${seat ? 'You' : 'P1'} scooped all five boards · +2</div>` : scoopThem ? `<div class="scoop">${seat ? 'They' : 'P2'} scooped all five boards · +2</div>` : ''}
-      ${T.done ? `<div class="verdict">${esc(verdict)}</div>` : ''}${hist}
+      ${T.done ? `<div class="verdict">${esc(verdict)}</div>` : ''}
       ${T.done && canReview(g) && !peek ? `<button class="btn sm rvbtn" data-act="go" data-to="r-${esc(g.id)}">GAME REVIEW</button>` : ''}
     </div>`;
     goBtn = peek ? '' : T.done ? doneBtn : seat ? `<button class="round go" data-act="next" aria-label="Deal ${k + 1}">NEXT</button>` : '';
