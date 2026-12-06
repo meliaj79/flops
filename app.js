@@ -1132,10 +1132,10 @@ function renderGame(g) {
     goBtn = doneBtn;
   } else if (seat) {
     bottom = `<div class="hand">${sortHand(hand).map(c => cardHTML(c, placed.has(c) ? 'used' : '', placed.has(c) || locked ? 'aria-disabled="true"' : `role="button" tabindex="0" data-act="place" data-card="${c}"`)).join('')}</div>`;
-    if (locked) { hint = `Waiting for ${esc(want(themId))}…`; goBtn = '<button class="round go done" disabled aria-label="Locked in">✓</button>'; }
+    // Your status reads the same as your opponent's: 'Thinking…' until you set your cards, then 'Locked in'. The same for everyone, Developer mode or not.
+    if (locked) { hint = '<span class="ok">Locked in</span>'; goBtn = '<button class="round go done" disabled aria-label="Locked in">✓</button>'; }
     else {
-      // In Developer mode the split is placed for you, so the hint stays on 'Thinking…' (what your opponent sees) instead of 'Ready to set'.
-      hint = full ? (devMode() ? 'Thinking…' : 'Ready to set') : `Board ${active + 1}: pick ${draft[active * 2] ? 1 : 2}`;
+      hint = 'Thinking…';
       goBtn = `<button class="round go" data-act="lock" ${full ? '' : 'disabled'} aria-label="Lock in your boards">SET</button>`;
     }
   } else {
