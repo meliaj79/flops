@@ -1,12 +1,12 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=45';
-import { connect } from './backend.js?v=45';
-import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=45';
-import { BADGES, HOLDERS } from './badges.js?v=45';
-import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS } from './review.js?v=45';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=46';
+import { connect } from './backend.js?v=46';
+import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=46';
+import { BADGES, HOLDERS } from './badges.js?v=46';
+import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS, AUTOSPLIT_USERS, bestSplit } from './review.js?v=46';
 
-const VERSION = '1.0.45';
+const VERSION = '1.0.46';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -16,7 +16,7 @@ const S = {
   fb: null, auth: 'loading', authMode: 'login', api: null, me: null, myName: '', myHandle: '', netState: 'loading',
   g1: {}, g2: {}, gx: {}, games: {}, tours: {}, entrants: {}, tgames: {},
   names: {}, pending: new Set(),
-  drafts: {}, active: {}, sortBy: 'suit', revealed: new Set(),
+  drafts: {}, active: {}, autoDone: new Set(), sortBy: 'suit', revealed: new Set(),
   practice: null, route: { view: 'home' }, tsub: null, xsub: null, tname: '',
   form: { name: '', handle: '', opp: '', deals: '5', email: '', pw: '' }, editing: null,
   msgs: {}, csub: null, chatOpen: false, handles: {}, menu: false, race: null, raceNew: false, checks: {}, rv: {}, rvFor: null, rvSeat: 'p1',
@@ -72,9 +72,11 @@ function toast(msg) {
 }
 
 /* ---------------- settings: vibration, sound, four-color deck ---------------- */
-const prefs = Object.assign({ vibrate: true, sound: true, fourColor: false }, (() => {
+const prefs = Object.assign({ vibrate: true, sound: true, fourColor: false, devMode: false }, (() => {
   try { return JSON.parse(localStorage.getItem('flops-prefs')) || {}; } catch { return {}; }
 })());
+/** Developer mode: a settings switch only testers (AUTOSPLIT_USERS) can see or use. */
+const devMode = () => !!prefs.devMode && AUTOSPLIT_USERS.includes(S.myHandle);
 function applyPrefs() { document.body.classList.toggle('four-color', !!prefs.fourColor); }
 function savePrefs() { try { localStorage.setItem('flops-prefs', JSON.stringify(prefs)); } catch {} applyPrefs(); }
 
@@ -746,6 +748,7 @@ function renderSettings() {
     <a class="srow link" href="privacy.html"><span class="grow">Privacy policy</span>${ICON.chev}</a>
     <div class="srow"><div class="grow"><div>Fair dealing</div><div class="small muted">Every deal is shuffled from a random seed created when the match starts. No real money is involved and nothing can be cashed out.</div></div></div>
     <div class="shead">Other</div>
+    ${AUTOSPLIT_USERS.includes(S.myHandle) ? tog('devMode', 'Developer mode', 'Places the best split for you at the start of each deal. Nothing is locked in until you tap SET.') : ''}
     <div class="srow"><span class="grow">Version ${VERSION}</span></div>
     ${S.fb && S.auth === 'in' ? `<button class="srow link" data-act="logout"><span class="grow">Log out</span>${ICON.chev}</button>` : ''}
     ${acct ? (S.editing === 'delete'
@@ -1029,6 +1032,16 @@ function renderGame(g) {
   const dkey = g.id + ':' + k;
   const hand = seat ? d[seat] : null;
   if (seat && !S.drafts[dkey]) S.drafts[dkey] = locked ? P[seat].slice() : Array(10).fill(null);
+  // Developer mode (testers only): the best split is placed at the start of the deal. It's only a draft: nothing is sent until SET.
+  // Working it out takes about half a second, so the table shows first and the cards are placed just after. Once per deal, so CLEAR stays cleared.
+  if (seat && devMode() && !locked && !result && !Tall.done && !peek && reviewable(g) && !S.autoDone.has(dkey) && S.drafts[dkey].every(c => !c)) {
+    S.autoDone.add(dkey);
+    setTimeout(() => {
+      const dr = S.drafts[dkey], P2 = g.picks && g.picks['d' + k];
+      if (!dr || dr.some(Boolean) || (P2 && P2[seat])) return; // cards already placed by hand, or locked in
+      S.drafts[dkey] = bestSplit(g, k, seat); render();
+    }, 50);
+  }
   const draft = seat ? (locked ? P[seat] : S.drafts[dkey]) : null;
   const active = S.active[dkey] ?? 0;
   const meLabel = seat ? 'You' : 'P1', themLabel = seat ? 'Them' : 'P2';
@@ -1266,16 +1279,20 @@ function renderReview(g) {
   <p class="lnote small muted">Accuracy judges each split on what the player could see: their 10 cards and the 5 boards, not their opponent's cards. A good split can still lose to lucky cards.</p>
   <div class="listhead">Deals</div><div class="rows">${rows}</div>`;
 }
+/** Points ahead (or behind) with a sign, e.g. +0.53 or −1.20. */
+const ahead = v => (v < 0 ? '−' : '+') + Math.abs(v).toFixed(2);
+/** The same in words: '0.53 pts ahead' or '1.20 pts behind'. */
+const aheadWords = (v, f = x => x.toFixed(2)) => `${f(Math.abs(v))} pt${Math.abs(v) === 1 ? '' : 's'} ${v < 0 ? 'behind' : 'ahead'}`;
 /** Why the best split is better, in a sentence or two, from the win chances. */
 function explain(x) {
-  if (x.loss < 0.02) return 'You found the best split for this deal.';
+  if (x.loss < 0.04) return 'You found the best split for this deal.';
   let worst = -1, drop = 0, gain = -1, up = 0;
   for (let b = 0; b < 5; b++) {
     const dlt = x.bestWp[b] - x.mineWp[b];
     if (dlt > drop) { drop = dlt; worst = b; }
     if (-dlt > up) { up = -dlt; gain = b; }
   }
-  if (worst < 0) return 'Your split was close to the best: the difference is in the chance of winning all five boards.';
+  if (worst < 0) return 'Your split was close to the best: the difference is in the chance of scooping, or of being scooped.';
   const d = dealCards(x.g.seed, x.k), bw = d.boards[worst];
   let s = `On <b>board ${worst + 1}</b>, ${x.best[worst].map(ct).join(' ')} makes ${esc(handName(bestOmaha(x.best[worst], bw)))} and wins <b>${pct(x.bestWp[worst])}</b> of the time. Your ${x.mine[worst].map(ct).join(' ')} made ${esc(handName(bestOmaha(x.mine[worst], bw)))} (<b>${pct(x.mineWp[worst])}</b>).`;
   if (gain >= 0 && up > 0.03) s += ` Your split did better on board ${gain + 1} (${pct(x.bestWp[gain])} → ${pct(x.mineWp[gain])}), but not enough to make up for it.`;
@@ -1297,8 +1314,8 @@ function renderDealReview(g, k) {
   x.g = g;
   const d = dealCards(g.seed, k), who = seatName(g, seat), you = who === 'You';
   const verdict = `<div class="vcard"><div class="vtop">${chipL(x.label, true)}<span class="vacc">${Math.round(x.acc)}<small>% accuracy</small></span></div>
-    <div class="vline"><span>${you ? 'Your' : esc(who) + "'s"} split</span>${x.ev.toFixed(2)} pts on average</div>
-    <div class="vline"><span>Best split</span>${x.bestEv.toFixed(2)} pts on average</div>
+    <div class="vline"><span>${you ? 'Your' : esc(who) + "'s"} split</span>${aheadWords(x.ev)} on average</div>
+    <div class="vline"><span>Best split</span>${aheadWords(x.bestEv)} on average</div>
     <div class="vline"><span>Gave away</span>${x.loss.toFixed(2)} pts</div>
     <div class="vrank">Ranked #${x.rank.toLocaleString('en')} of ${x.total.toLocaleString('en')} possible splits.</div></div>`;
   const boards = d.boards.map((bd, b) => {
@@ -1311,20 +1328,20 @@ function renderDealReview(g, k) {
   const { real, alt } = finished ? whatIf(g, k, seat, x.best) : {}, op = finished ? g.picks['d' + k][opp] : null;
   const res = w => `<span class="rs ${w === 'tie' ? 't' : w === seat ? 'w' : 'l'}">${w === 'tie' ? 'Tie' : w === seat ? 'Won' : 'Lost'}</span>`;
   const happened = !finished ? '' : d.boards.map((bd, b) => { const pr = op.slice(b * 2, b * 2 + 2); return `<div class="hrow"><span class="bn">${b + 1}</span><span class="on">${pr.map(ct).join(' ')} · ${esc(handName(bestOmaha(pr, bd)))}</span>${res(real.boards[b].w)}${res(alt.boards[b].w)}</div>`; }).join('');
-  const oname = seatName(g, opp), diff = finished ? alt[seat] - real[seat] : 0, luck = finished ? real[seat] - x.ev : 0;
-  const note = diff > 0 ? `Against ${esc(oname === 'You' ? 'your' : oname + "'s")} actual cards, the best split would have scored ${fmt(diff)} more.`
+  const oname = seatName(g, opp), margin = r => r[seat] - r[opp], diff = finished ? margin(alt) - margin(real) : 0, luck = finished ? margin(real) - x.ev : 0;
+  const note = diff > 0 ? `Against ${esc(oname === 'You' ? 'your' : oname + "'s")} actual cards, the best split would have finished ${fmt(diff)} pts further ahead.`
     : diff < 0 ? `Against ${esc(oname === 'You' ? 'your' : oname + "'s")} actual cards, this split actually did better than the best split would have.`
     : `Against ${esc(oname === 'You' ? 'your' : oname + "'s")} actual cards, the best split would have scored the same.`;
-  const luckTxt = luck >= 1 ? 'Lucky' : luck <= -1 ? 'Unlucky' : 'About as expected';
-  const alts = x.top.map((t, i) => `<div class="alt ${sameSplit(t.pairs, x.mine) ? 'mine' : ''}"><span class="k">#${i + 1}</span><span class="ps">${t.pairs.map(p => `<span>${p.map(ct).join('')}</span>`).join('')}</span><span class="v">${t.ev.toFixed(2)}</span></div>`).join('')
-    + (x.top.some(t => sameSplit(t.pairs, x.mine)) ? '' : `<div class="alt mine"><span class="k">${you ? 'You' : '#' + x.rank.toLocaleString('en')}</span><span class="ps">${x.mine.map(p => `<span>${p.map(ct).join('')}</span>`).join('')}</span><span class="v">${x.ev.toFixed(2)}</span></div>`);
+  const luckTxt = luck >= 2 ? 'Lucky' : luck <= -2 ? 'Unlucky' : 'About as expected';
+  const alts = x.top.map((t, i) => `<div class="alt ${sameSplit(t.pairs, x.mine) ? 'mine' : ''}"><span class="k">#${i + 1}</span><span class="ps">${t.pairs.map(p => `<span>${p.map(ct).join('')}</span>`).join('')}</span><span class="v">${ahead(t.ev)}</span></div>`).join('')
+    + (x.top.some(t => sameSplit(t.pairs, x.mine)) ? '' : `<div class="alt mine"><span class="k">${you ? 'You' : '#' + x.rank.toLocaleString('en')}</span><span class="ps">${x.mine.map(p => `<span>${p.map(ct).join('')}</span>`).join('')}</span><span class="v">${ahead(x.ev)}</span></div>`);
   return `${head}${verdict}
   <div class="expl">${explain(x)}</div>
   <div class="sec">Board by board</div>${boards}
   ${!finished ? `<div class="sec">What actually happened</div><div class="luck">This deal was never finished: ${esc(seatName(g, T.resigned))} resigned before it was played out.</div>` : `<div class="sec">What actually happened</div>
   <div class="hp"><div class="hrow h"><span>Board</span><span>${esc(oname === 'You' ? 'You' : oname)} had</span><span>${you ? 'You' : esc(who)}</span><span>Best split</span></div>${happened}</div>
   <div class="tot"><div>${you ? 'You' : esc(who)} scored<b>${fmt(real[seat])} – ${fmt(real[opp])}</b></div><div>With the best split<b>${fmt(alt[seat])} – ${fmt(alt[opp])}</b></div></div>
-  <div class="luck"><b>${luckTxt}:</b> this split was worth ${x.ev.toFixed(1)} points on average and scored ${fmt(real[seat])}. ${note}</div>`}
+  <div class="luck"><b>${luckTxt}:</b> on average this split finishes ${aheadWords(x.ev)}, and here it finished ${margin(real) ? aheadWords(margin(real), fmt) : 'level'}. ${note}</div>`}
   <div class="sec">Other good splits</div><div class="alts">${alts}</div>`;
 }
 const sameSplit = (a, b) => a.every((p, i) => sameP(p, b[i]));
