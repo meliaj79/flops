@@ -1,12 +1,12 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=45';
-import { connect } from './backend.js?v=45';
-import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=45';
-import { BADGES, HOLDERS } from './badges.js?v=45';
-import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS } from './review.js?v=45';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=46';
+import { connect } from './backend.js?v=46';
+import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=46';
+import { BADGES, HOLDERS } from './badges.js?v=46';
+import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS, AUTOSPLIT_USERS, bestSplit } from './review.js?v=46';
 
-const VERSION = '1.0.45';
+const VERSION = '1.0.46';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -1028,7 +1028,11 @@ function renderGame(g) {
   }
   const dkey = g.id + ':' + k;
   const hand = seat ? d[seat] : null;
-  if (seat && !S.drafts[dkey]) S.drafts[dkey] = locked ? P[seat].slice() : Array(10).fill(null);
+  if (seat && !S.drafts[dkey]) {
+    // Testers (AUTOSPLIT_USERS) start each deal with the 100% accuracy split already placed. It's only a draft: nothing is sent until they lock in.
+    const auto = !locked && !result && !Tall.done && !peek && reviewable(g) && AUTOSPLIT_USERS.includes(S.myHandle);
+    S.drafts[dkey] = locked ? P[seat].slice() : auto ? bestSplit(g, k, seat) : Array(10).fill(null);
+  }
   const draft = seat ? (locked ? P[seat] : S.drafts[dkey]) : null;
   const active = S.active[dkey] ?? 0;
   const meLabel = seat ? 'You' : 'P1', themLabel = seat ? 'Them' : 'P2';

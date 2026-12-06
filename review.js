@@ -6,12 +6,14 @@
 // 2. For each of your 45 possible pairs on each board, the chance it beats those opponents there.
 // 3. A split's value = expected boards won + the scoop bonus times the chance of winning all 5.
 // 4. Try all 113,400 splits. The gap between yours and the best is what you gave away.
-import { RANKS, SUITS, dealCards, bestOmaha, cmp, SCOOP_BONUS, scoreDeal } from './cards.js?v=45';
+import { RANKS, SUITS, dealCards, bestOmaha, cmp, SCOOP_BONUS, scoreDeal } from './cards.js?v=46';
 
 export const reviewable = g => !!g && (!g.variant || g.variant === 'classic');
 /** Who can see accuracy and Game review while it's being tested. Set REVIEW_FOR_EVERYONE to true to turn it on for all players. */
 export const REVIEW_FOR_EVERYONE = false;
 export const REVIEW_USERS = ['jack'];
+/** Testers who get the best split placed for them at the start of each deal (not locked in). */
+export const AUTOSPLIT_USERS = ['jack'];
 
 /** Same seed, same answer: both phones (and every re-open) agree on the numbers. */
 function rng(str) {
@@ -131,4 +133,25 @@ export function whatIf(g, k, seat, best) {
   const real = scoreDeal(g, k);
   const g2 = { ...g, picks: { ...g.picks, ['d' + k]: { ...g.picks['d' + k], [seat]: best.flat() } } };
   return { real, alt: scoreDeal(g2, k) };
+}
+
+/** The 100% accuracy split for deal k, as the 10 cards in board order ([b1a, b1b, b2a, ...]).
+    Same numbers as Game review, so it always grades as Best there. Needs no picks. */
+export function bestSplit(g, k, seat) {
+  const d = dealCards(g.seed, k), hand = d[seat], boards = d.boards;
+  const T = pairTable(hand, boards, `${g.seed}:${k}:${seat}:review`);
+  let bestEv = -1, best = null;
+  const used = new Array(10).fill(false), ps = [0, 0, 0, 0, 0], wps = [0, 0, 0, 0, 0];
+  (function rec(b) {
+    if (b === 5) { const e = value(wps); if (e > bestEv + 1e-12) { bestEv = e; best = ps.slice(); } return; }
+    for (let i = 0; i < 10; i++) if (!used[i]) {
+      used[i] = true;
+      for (let j = i + 1; j < 10; j++) if (!used[j]) {
+        used[j] = true; const p = PIX[i * 10 + j]; ps[b] = p; wps[b] = T[p * 5 + b];
+        rec(b + 1); used[j] = false;
+      }
+      used[i] = false;
+    }
+  })(0);
+  return best.flatMap(p => [hand[PAIRS[p][0]], hand[PAIRS[p][1]]]);
 }
