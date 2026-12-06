@@ -16,7 +16,7 @@ const S = {
   fb: null, auth: 'loading', authMode: 'login', api: null, me: null, myName: '', myHandle: '', netState: 'loading',
   g1: {}, g2: {}, gx: {}, games: {}, tours: {}, entrants: {}, tgames: {},
   names: {}, pending: new Set(),
-  drafts: {}, active: {}, sortBy: 'suit', revealed: new Set(),
+  drafts: {}, active: {}, autoDone: new Set(), sortBy: 'suit', revealed: new Set(),
   practice: null, route: { view: 'home' }, tsub: null, xsub: null, tname: '',
   form: { name: '', handle: '', opp: '', deals: '5', email: '', pw: '' }, editing: null,
   msgs: {}, csub: null, chatOpen: false, handles: {}, menu: false, race: null, raceNew: false, checks: {}, rv: {}, rvFor: null, rvSeat: 'p1',
@@ -72,9 +72,11 @@ function toast(msg) {
 }
 
 /* ---------------- settings: vibration, sound, four-color deck ---------------- */
-const prefs = Object.assign({ vibrate: true, sound: true, fourColor: false }, (() => {
+const prefs = Object.assign({ vibrate: true, sound: true, fourColor: false, devMode: false }, (() => {
   try { return JSON.parse(localStorage.getItem('flops-prefs')) || {}; } catch { return {}; }
 })());
+/** Developer mode: a settings switch only testers (AUTOSPLIT_USERS) can see or use. */
+const devMode = () => !!prefs.devMode && AUTOSPLIT_USERS.includes(S.myHandle);
 function applyPrefs() { document.body.classList.toggle('four-color', !!prefs.fourColor); }
 function savePrefs() { try { localStorage.setItem('flops-prefs', JSON.stringify(prefs)); } catch {} applyPrefs(); }
 
@@ -746,6 +748,7 @@ function renderSettings() {
     <a class="srow link" href="privacy.html"><span class="grow">Privacy policy</span>${ICON.chev}</a>
     <div class="srow"><div class="grow"><div>Fair dealing</div><div class="small muted">Every deal is shuffled from a random seed created when the match starts. No real money is involved and nothing can be cashed out.</div></div></div>
     <div class="shead">Other</div>
+    ${AUTOSPLIT_USERS.includes(S.myHandle) ? tog('devMode', 'Developer mode', 'Places the best split for you at the start of each deal. Nothing is locked in until you tap SET.') : ''}
     <div class="srow"><span class="grow">Version ${VERSION}</span></div>
     ${S.fb && S.auth === 'in' ? `<button class="srow link" data-act="logout"><span class="grow">Log out</span>${ICON.chev}</button>` : ''}
     ${acct ? (S.editing === 'delete'
@@ -1028,14 +1031,14 @@ function renderGame(g) {
   }
   const dkey = g.id + ':' + k;
   const hand = seat ? d[seat] : null;
-  if (seat && !S.drafts[dkey]) {
-    // Testers (AUTOSPLIT_USERS) start each deal with the 100% accuracy split already placed. It's only a draft: nothing is sent until they lock in.
-    const auto = !locked && !result && !Tall.done && !peek && reviewable(g) && AUTOSPLIT_USERS.includes(S.myHandle);
-    S.drafts[dkey] = locked ? P[seat].slice() : Array(10).fill(null);
-    // Working out the exact best split takes about half a second, so the table shows first and the cards are placed just after.
-    if (auto) setTimeout(() => {
-      const dr = S.drafts[dkey];
-      if (!dr || dr.some(Boolean) || (g.picks && g.picks['d' + k] && g.picks['d' + k][seat])) return; // he's started placing cards himself
+  if (seat && !S.drafts[dkey]) S.drafts[dkey] = locked ? P[seat].slice() : Array(10).fill(null);
+  // Developer mode (testers only): the best split is placed at the start of the deal. It's only a draft: nothing is sent until SET.
+  // Working it out takes about half a second, so the table shows first and the cards are placed just after. Once per deal, so CLEAR stays cleared.
+  if (seat && devMode() && !locked && !result && !Tall.done && !peek && reviewable(g) && !S.autoDone.has(dkey) && S.drafts[dkey].every(c => !c)) {
+    S.autoDone.add(dkey);
+    setTimeout(() => {
+      const dr = S.drafts[dkey], P2 = g.picks && g.picks['d' + k];
+      if (!dr || dr.some(Boolean) || (P2 && P2[seat])) return; // cards already placed by hand, or locked in
       S.drafts[dkey] = bestSplit(g, k, seat); render();
     }, 50);
   }
