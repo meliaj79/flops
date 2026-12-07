@@ -4,9 +4,11 @@
 /** Every badge. The look of each is in styles.css (.bdg-<id>). */
 export const BADGES = {
   pride: { name: '“I’m the only gay in the village”' },
+  dev: { name: 'Developer' },
 };
 
 /** @username → its badges. */
 export const HOLDERS = {
   lukestrong: ['pride'],
+  jack: ['dev'],
 };
