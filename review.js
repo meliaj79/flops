@@ -1,5 +1,5 @@
 // Game review: how well each split was played, like an accuracy score in chess.
-// Plain Flops only (not Jokers Wild or Fog of War). Pure functions, no DOM.
+// Flops and Royal Flops (not Jokers Wild or Fog of War). Pure functions, no DOM.
 //
 // How a deal is judged, using only what the player could see (their 10 cards and the 5 boards). No sampling, no estimates:
 // 1. The opponent could hold any 10 of the 17 cards you can't see: all 19,448 of those hands are checked,
@@ -7,9 +7,11 @@
 // 2. Every one of your 113,400 splits is played against every one of those hands, scoop bonus included.
 // 3. A split's value is how many points ahead of the opponent it finishes on average.
 //    The gap between yours and the best is what you gave away.
-import { RANKS, SUITS, dealCards, bestOmaha, SCOOP_BONUS, scoreDeal } from './cards.js?v=49';
+// Royal Flops: your royalty on each board (full house 1, quads 2, straight flush 3, royal flush 5) counts too, win or lose,
+// and the imagined opponent goes for royalties first (biggest royalty first), then splits the rest strongest first.
+import { RANKS, SUITS, dealCards, bestOmaha, SCOOP_BONUS, scoreDeal, royalty } from './cards.js?v=50';
 
-export const reviewable = g => !!g && (!g.variant || g.variant === 'classic');
+export const reviewable = g => !!g && (!g.variant || g.variant === 'classic' || g.variant === 'royal');
 /** Who can see accuracy and Game review while it's being tested. Set REVIEW_FOR_EVERYONE to true to turn it on for all players. */
 export const REVIEW_FOR_EVERYONE = false;
 export const REVIEW_USERS = ['jack'];
@@ -33,23 +35,27 @@ const enc = v => { let x = 0; for (let i = 0; i < 6; i++) x = x * 15 + (v[i] || 
 const pop = x => { x -= (x >>> 1) & 0x55555555; x = (x & 0x33333333) + ((x >>> 2) & 0x33333333); return (((x + (x >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24; };
 
 /** Every possible opponent hand (any 10 of the 17 unseen cards), split the way a sensible player would.
-    Returns each hand's 5 board strengths: N rows of 5. */
-function opponents(hand, boards) {
+    Returns each hand's 5 board strengths (N rows of 5) and, in Royal Flops, their average royalty points per deal. */
+function opponents(hand, boards, royal) {
   const seen = new Set([...hand, ...boards.flat()]);
   const U = []; for (const r of RANKS) for (const s of SUITS) if (!seen.has(r + s)) U.push(r + s);
   const n = U.length, list = [];
-  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) for (let b = 0; b < 5; b++) list.push([i, j, b, enc(bestOmaha([U[i], U[j]], boards[b]))]);
-  list.sort((x, y) => y[3] - x[3]);
-  const L = list.length, oa = new Int32Array(L), oc = new Int32Array(L), ob = new Int32Array(L), ov = new Float64Array(L);
-  list.forEach(([i, j, b, v], x) => { oa[x] = i; oc[x] = j; ob[x] = b; ov[x] = v; });
-  const out = [];
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) for (let b = 0; b < 5; b++) {
+    const v = bestOmaha([U[i], U[j]], boards[b]);
+    list.push([i, j, b, enc(v), royal ? royalty(v) : 0]);
+  }
+  // Strongest first; in Royal Flops, the biggest royalty first.
+  list.sort((x, y) => y[4] - x[4] || y[3] - x[3]);
+  const L = list.length, oa = new Int32Array(L), oc = new Int32Array(L), ob = new Int32Array(L), ov = new Float64Array(L), orr = new Int8Array(L);
+  list.forEach(([i, j, b, v, r], x) => { oa[x] = i; oc[x] = j; ob[x] = b; ov[x] = v; orr[x] = r; });
+  const out = []; let roySum = 0;
   (function rec(start, k, mask) {
     if (k === 10) {
       let filled = 0, bm = 0, used = 0; const r = [0, 0, 0, 0, 0];
       for (let x = 0; x < L; x++) {
         const a = oa[x], c = oc[x], b = ob[x];
         if (!((mask >> a) & 1) || !((mask >> c) & 1) || ((bm >> b) & 1) || ((used >> a) & 1) || ((used >> c) & 1)) continue;
-        r[b] = ov[x]; bm |= 1 << b; used |= (1 << a) | (1 << c);
+        r[b] = ov[x]; roySum += orr[x]; bm |= 1 << b; used |= (1 << a) | (1 << c);
         if (++filled === 5) break;
       }
       out.push(r[0], r[1], r[2], r[3], r[4]);
@@ -57,21 +63,23 @@ function opponents(hand, boards) {
     }
     for (let i = start; i <= n - (10 - k); i++) rec(i + 1, k + 1, mask | (1 << i));
   })(0, 0, 0);
-  return Float64Array.from(out);
+  const opps = Float64Array.from(out);
+  return { opps, oppRoy: roySum / (opps.length / 5) };
 }
 
 /** Solve one player's deal exactly: every split against every opponent hand. Cached, as it takes about half a second. */
 const solved = new Map();
 function solve(g, k, seat) {
-  const key = `${g.seed}:${k}:${seat}`;
+  const royal = g.variant === 'royal', key = `${g.seed}:${k}:${seat}:${royal ? 'royal' : 'classic'}`;
   if (solved.has(key)) return solved.get(key);
   const d = dealCards(g.seed, k), hand = d[seat], boards = d.boards;
-  const opps = opponents(hand, boards), N = opps.length / 5, WB = Math.ceil(N / 32);
+  const { opps, oppRoy } = opponents(hand, boards, royal), N = opps.length / 5, WB = Math.ceil(N / 32);
   // For each of your pairs on each board: its win chance (a tie counts half), and which opponents it beats or loses to (one bit each).
-  const T = new Float64Array(225), winB = new Uint32Array(225 * WB), loseB = new Uint32Array(225 * WB);
+  const T = new Float64Array(225), RY = new Float64Array(225), winB = new Uint32Array(225 * WB), loseB = new Uint32Array(225 * WB);
   PAIRS.forEach(([i, j], p) => {
     for (let b = 0; b < 5; b++) {
-      const m = enc(bestOmaha([hand[i], hand[j]], boards[b])), at = (p * 5 + b) * WB; let w = 0, t = 0;
+      const hv = bestOmaha([hand[i], hand[j]], boards[b]), m = enc(hv), at = (p * 5 + b) * WB; let w = 0, t = 0;
+      RY[p * 5 + b] = royal ? royalty(hv) : 0;
       for (let o = 0; o < N; o++) {
         const x = m - opps[o * 5 + b];
         if (x > 0) { w++; winB[at + (o >> 5)] |= 1 << (o & 31); } else if (x < 0) loseB[at + (o >> 5)] |= 1 << (o & 31); else t++;
@@ -80,8 +88,9 @@ function solve(g, k, seat) {
     }
   });
   // Points ahead on average: boards won minus boards lost, plus the scoop bonus either way.
-  const evOf = (ps, cw, cl) => { let s = 0; for (let b = 0; b < 5; b++) s += T[ps[b] * 5 + b]; return 2 * s - 5 + SCOOP_BONUS * (cw - cl) / N; };
-  const ptsOf = (ps, cw) => { let s = 0; for (let b = 0; b < 5; b++) s += T[ps[b] * 5 + b]; return s + SCOOP_BONUS * cw / N; };
+  // Royal Flops adds your royalties and takes off the opponent's average royalties (the same whatever you do, so it never changes which split is best).
+  const evOf = (ps, cw, cl) => { let s = 0, r = 0; for (let b = 0; b < 5; b++) { s += T[ps[b] * 5 + b]; r += RY[ps[b] * 5 + b]; } return 2 * s - 5 + SCOOP_BONUS * (cw - cl) / N + r - oppRoy; };
+  const ptsOf = (ps, cw) => { let s = 0; for (let b = 0; b < 5; b++) s += T[ps[b] * 5 + b] + RY[ps[b] * 5 + b]; return s + SCOOP_BONUS * cw / N; };
 
   // All 113,400 splits. The "won all 5" and "lost all 5" sets are narrowed board by board.
   const evs = new Float64Array(113400); let total = 0;
@@ -127,7 +136,7 @@ function solve(g, k, seat) {
     }
     return [cw, cl];
   };
-  const out = { hand, T, evs, total, top, evOf, ptsOf, scoops };
+  const out = { hand, T, RY, evs, total, top, evOf, ptsOf, scoops };
   solved.set(key, out); if (solved.size > 6) solved.delete(solved.keys().next().value);
   return out;
 }
@@ -135,7 +144,7 @@ function solve(g, k, seat) {
 /**
  * Judge one player's split for deal k. Returns null if they didn't play it.
  * ev is points ahead of the opponent on average; pts is their own points on average.
- * { k, seat, mine, best, mineWp, bestWp, ev, bestEv, pts, loss, acc, label, rank, total, top: [{ ev, pairs }] }
+ * { k, seat, mine, best, mineWp, bestWp, mineRoy, bestRoy, ev, bestEv, pts, loss, acc, label, rank, total, top: [{ ev, pairs }] }
  */
 export function reviewDeal(g, k, seat) {
   const P = g.picks && g.picks['d' + k], picks = P && P[seat];
@@ -153,6 +162,7 @@ export function reviewDeal(g, k, seat) {
   return {
     k, seat, mine: pairsOf(myP), best: pairsOf(best.ps),
     mineWp: myP.map((p, b) => T[p * 5 + b]), bestWp: best.ps.map((p, b) => T[p * 5 + b]),
+    mineRoy: myP.map((p, b) => Z.RY[p * 5 + b]), bestRoy: best.ps.map((p, b) => Z.RY[p * 5 + b]),
     ev, bestEv: best.ev, pts: Z.ptsOf(myP, cw), loss,
     acc: dealAccuracy(loss), label: labelOf(loss), rank, total: Z.total,
     top: distinct.map(t => ({ ev: t.ev, pairs: pairsOf(t.ps) })),
