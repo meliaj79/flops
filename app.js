@@ -1,12 +1,12 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, handKind, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=49';
-import { connect } from './backend.js?v=49';
-import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=49';
-import { BADGES, HOLDERS } from './badges.js?v=49';
-import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS, AUTOSPLIT_USERS, bestSplit } from './review.js?v=49';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, handKind, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=50';
+import { connect } from './backend.js?v=50';
+import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=50';
+import { BADGES, HOLDERS } from './badges.js?v=50';
+import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS, AUTOSPLIT_USERS, bestSplit } from './review.js?v=50';
 
-const VERSION = '1.0.49';
+const VERSION = '1.0.50';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -749,7 +749,7 @@ function renderSettings() {
     <a class="srow link" href="privacy.html"><span class="grow">Privacy policy</span>${ICON.chev}</a>
     <div class="srow"><div class="grow"><div>Fair dealing</div><div class="small muted">Every deal is shuffled from a random seed created when the match starts. No real money is involved and nothing can be cashed out.</div></div></div>
     <div class="shead">Other</div>
-    ${AUTOSPLIT_USERS.includes(S.myHandle) ? tog('devMode', 'Developer mode', 'Places the best split for you at the start of each deal. Nothing is locked in until you tap SET.') : ''}
+    ${AUTOSPLIT_USERS.includes(S.myHandle) ? tog('devMode', 'Developer mode', 'Places the best split for you at the start of each deal in Flops and Royal Flops. Nothing is locked in until you tap SET.') : ''}
     <div class="srow"><span class="grow">Version ${VERSION}</span></div>
     ${S.fb && S.auth === 'in' ? `<button class="srow link" data-act="logout"><span class="grow">Log out</span>${ICON.chev}</button>` : ''}
     ${acct ? (S.editing === 'delete'
@@ -1225,7 +1225,7 @@ function renderEnd(g, T, seat, verdict) {
     </div></div>`;
 }
 
-/* ---------------- game review: accuracy, like chess (plain Flops only) ---------------- */
+/* ---------------- game review: accuracy, like chess (Flops and Royal Flops) ---------------- */
 const LBL = { Best: ['#33c46b', '★'], Excellent: ['#7ec850', '!'], Good: ['#8fb3c7', '✓'], Inaccuracy: ['#e6b422', '?!'], Mistake: ['#f08a2c', '?'], Blunder: ['#f0436a', '??'] };
 const gameById = id => S.games[id] || (S.practice && S.practice.id === id ? S.practice : null);
 const seatName = (g, seat) => (g[seat] === S.me || g[seat] === 'you' ? 'You' : want(g[seat]));
@@ -1294,15 +1294,18 @@ const aheadWords = (v, f = x => x.toFixed(2)) => `${f(Math.abs(v))} pt${Math.abs
 /** Why the best split is better, in a sentence or two, from the win chances. */
 function explain(x) {
   if (x.loss < 0.04) return 'You found the best split for this deal.';
+  // Each board's worth to the split: twice the win chance (a board won is +1 for you and not +1 for them), plus any royalty (Royal Flops).
+  const worth = (wp, r) => 2 * wp + (r || 0);
   let worst = -1, drop = 0, gain = -1, up = 0;
   for (let b = 0; b < 5; b++) {
-    const dlt = x.bestWp[b] - x.mineWp[b];
+    const dlt = (worth(x.bestWp[b], x.bestRoy[b]) - worth(x.mineWp[b], x.mineRoy[b])) / 2;
     if (dlt > drop) { drop = dlt; worst = b; }
     if (-dlt > up) { up = -dlt; gain = b; }
   }
   if (worst < 0) return 'Your split was close to the best: the difference is in the chance of scooping, or of being scooped.';
   const d = dealCards(x.g.seed, x.k), bw = d.boards[worst];
-  let s = `On <b>board ${worst + 1}</b>, ${x.best[worst].map(ct).join(' ')} makes ${esc(handName(bestOmaha(x.best[worst], bw)))} and wins <b>${pct(x.bestWp[worst])}</b> of the time. Your ${x.mine[worst].map(ct).join(' ')} made ${esc(handName(bestOmaha(x.mine[worst], bw)))} (<b>${pct(x.mineWp[worst])}</b>).`;
+  const ry = r => (r ? ` for a <b>+${r}</b> royalty` : '');
+  let s = `On <b>board ${worst + 1}</b>, ${x.best[worst].map(ct).join(' ')} makes ${esc(handName(bestOmaha(x.best[worst], bw)))}${ry(x.bestRoy[worst])} and wins <b>${pct(x.bestWp[worst])}</b> of the time. Your ${x.mine[worst].map(ct).join(' ')} made ${esc(handName(bestOmaha(x.mine[worst], bw)))}${ry(x.mineRoy[worst])} (<b>${pct(x.mineWp[worst])}</b>).`;
   if (gain >= 0 && up > 0.03) s += ` Your split did better on board ${gain + 1} (${pct(x.bestWp[gain])} → ${pct(x.mineWp[gain])}), but not enough to make up for it.`;
   return s;
 }
@@ -1328,9 +1331,9 @@ function renderDealReview(g, k) {
     <div class="vrank">Ranked #${x.rank.toLocaleString('en')} of ${x.total.toLocaleString('en')} possible splits.</div></div>`;
   const boards = d.boards.map((bd, b) => {
     const same = sameP(x.mine[b], x.best[b]);
-    const cell = (h, pr, wp, cls) => `<div class="cell"><span class="h">${h}</span><span class="pr">${pr.map(mc).join('')}</span><span class="nm2">${esc(handName(bestOmaha(pr, bd)))}</span><span class="wp"><span class="wbar ${same ? '' : cls}"><i style="width:${Math.round(wp * 100)}%"></i></span>${pct(wp)}</span></div>`;
+    const cell = (h, pr, wp, cls, r) => `<div class="cell"><span class="h">${h}</span><span class="pr">${pr.map(mc).join('')}</span><span class="nm2">${esc(handName(bestOmaha(pr, bd)))}${r ? ` <b class="roy">+${r}</b>` : ''}</span><span class="wp"><span class="wbar ${same ? '' : cls}"><i style="width:${Math.round(wp * 100)}%"></i></span>${pct(wp)}</span></div>`;
     return `<div class="bcard ${same ? '' : 'diff'}"><div class="bhead"><span class="bn">Board ${b + 1}</span><span class="bd">${bd.map(mc).join('')}</span>${same ? '' : '<span class="tag2">CHANGE</span>'}</div>
-      <div class="cmp">${cell(you ? 'Yours' : esc(who), x.mine[b], x.mineWp[b], 'lo')}${cell('Best', x.best[b], x.bestWp[b], 'hi')}</div></div>`;
+      <div class="cmp">${cell(you ? 'Yours' : esc(who), x.mine[b], x.mineWp[b], 'lo', x.mineRoy[b])}${cell('Best', x.best[b], x.bestWp[b], 'hi', x.bestRoy[b])}</div></div>`;
   }).join('');
   const finished = k <= T.hist.length; // an unfinished deal (after a resign) has no result to show
   const { real, alt } = finished ? whatIf(g, k, seat, x.best) : {}, op = finished ? g.picks['d' + k][opp] : null;
