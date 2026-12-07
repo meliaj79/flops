@@ -9,14 +9,14 @@
 //    The gap between yours and the best is what you gave away.
 // Royal Flops: your royalty on each board (full house 1, quads 2, straight flush 3, royal flush 5) counts too, win or lose,
 // and the imagined opponent goes for royalties first (biggest royalty first), then splits the rest strongest first.
-import { RANKS, SUITS, dealCards, bestOmaha, SCOOP_BONUS, scoreDeal, royalty } from './cards.js?v=52';
+import { RANKS, SUITS, dealCards, bestOmaha, SCOOP_BONUS, scoreDeal, royalty } from './cards.js?v=53';
 
 export const reviewable = g => !!g && (!g.variant || g.variant === 'classic' || g.variant === 'royal');
 /** Who can see accuracy and Game review while it's being tested. Set REVIEW_FOR_EVERYONE to true to turn it on for all players. */
 export const REVIEW_FOR_EVERYONE = false;
 export const REVIEW_USERS = ['jack'];
 /** Testers who get the best split placed for them at the start of each deal (not locked in). */
-export const AUTOSPLIT_USERS = ['jack'];
+export const AUTOSPLIT_USERS = ['jack', 'lukestrong'];
 
 /** The 45 ways to pick 2 of 10 cards, as [i, j]. */
 const PAIRS = []; for (let i = 0; i < 10; i++) for (let j = i + 1; j < 10; j++) PAIRS.push([i, j]);
