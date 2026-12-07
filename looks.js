@@ -1,7 +1,7 @@
 // Customise: table backgrounds, card backs, and the achievements that unlock them.
 // Achievements only count matches against real players, and only matches started after the
 // player's counters were created (ach.since), so everyone starts from zero.
-import { matchTotals } from './cards.js?v=50';
+import { matchTotals } from './cards.js?v=51';
 
 /** Table backgrounds. Ocean is the app's own look. base: a plain colour the list rows and panels are shaded from. */
 export const BGS = {
@@ -30,6 +30,7 @@ export const BACKS = {
   blue: { name: 'Lattice Blue', img: lattice('#0b2a3d', '#2e7fa6', '#9be3ff') },
   irish: { name: 'Irish Open', img: file('backs/irish-open.webp') },
   wsop: { name: 'WSOP', img: file('backs/wsop.webp') },
+  paradise: { name: 'WSOP Paradise', img: file('backs/wsop-paradise.webp') },
 };
 export const DEFAULT_LOOK = { bg: 'ocean', back: 'blue' };
 /** @usernames that get every background and card back unlocked, for testing. */

@@ -9,7 +9,7 @@
 //    The gap between yours and the best is what you gave away.
 // Royal Flops: your royalty on each board (full house 1, quads 2, straight flush 3, royal flush 5) counts too, win or lose,
 // and the imagined opponent goes for royalties first (biggest royalty first), then splits the rest strongest first.
-import { RANKS, SUITS, dealCards, bestOmaha, SCOOP_BONUS, scoreDeal, royalty } from './cards.js?v=50';
+import { RANKS, SUITS, dealCards, bestOmaha, SCOOP_BONUS, scoreDeal, royalty } from './cards.js?v=51';
 
 export const reviewable = g => !!g && (!g.variant || g.variant === 'classic' || g.variant === 'royal');
 /** Who can see accuracy and Game review while it's being tested. Set REVIEW_FOR_EVERYONE to true to turn it on for all players. */
