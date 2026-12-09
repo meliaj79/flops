@@ -1,13 +1,14 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, handKind, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=57';
-import { connect } from './backend.js?v=57';
-import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=57';
-import { BADGES, HOLDERS } from './badges.js?v=57';
-import { RANKS, RING, tierOf, rankIndex, rankProgress, countable, resultsOf } from './ranks.js?v=57';
-import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS, AUTOSPLIT_USERS, bestSplit } from './review.js?v=57';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, handKind, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=58';
+import { connect } from './backend.js?v=58';
+import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=58';
+import { BADGES, HOLDERS } from './badges.js?v=58';
+import { RANKS, RING, tierOf, rankIndex, rankProgress, countable, resultsOf } from './ranks.js?v=58';
+import * as B2 from './big2.js?v=58';
+import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS, AUTOSPLIT_USERS, bestSplit } from './review.js?v=58';
 
-const VERSION = '1.0.57';
+const VERSION = '1.0.58';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -22,11 +23,13 @@ const S = {
   form: { name: '', handle: '', opp: '', deals: '5', email: '', pw: '' }, editing: null,
   msgs: {}, csub: null, chatOpen: false, handles: {}, menu: false, race: null, raceNew: false, checks: {}, rv: {}, rvFor: null, rvSeat: 'p1',
   // New game: who you picked ('bot' or a player id), the goal, search, and which pop-up is open ('game' | 'goal').
-  ng: { variant: 'classic', pick: null, deals: 5, target: 0, searching: false, found: null, modal: null },
+  ng: { variant: 'classic', b2n: 4, pick: null, deals: 5, target: 0, searching: false, found: null, modal: null },
   // Customise: your achievement counters (null until loaded), and which item each picker is showing.
   ach: null, lookIx: null,
   // Ranks: your result in every finished match (id → w/d/l, loaded in full once), your win count, and other players' saved win counts.
   myResults: null, myWins: 0, wins: {}, rankUp: null,
+  // Big 2 practice (Developer mode for now): the match in play, and how your hand is sorted.
+  b2: null, b2sort: 'rank',
 };
 // Set-a-goal slider stops. 0 means no limit.
 const HANDS = [0, 1, 3, 5, 10, 15, 25, 50, 100, 200]; // slider bottom to top; 0 = unlimited
@@ -246,7 +249,7 @@ function parseRoute() {
   // Invite links carry the sender's name after a ~ (#g-<id>~Jack) so it can be shown before logging in.
   if (h.startsWith('g-')) { const [id, from] = h.slice(2).split('~'); let name = ''; try { name = decodeURIComponent(from || ''); } catch {} return { view: 'game', id, from: name.slice(0, 24) }; }
   if (h.startsWith('t-')) return { view: 'tour', id: h.slice(2) };
-  if (['practice', 'rules', 'new', 'tours', 'settings', 'look', 'look-bg', 'look-back', 'challenge', 'players', 'ranks'].includes(h)) return { view: h };
+  if (['practice', 'rules', 'new', 'tours', 'settings', 'look', 'look-bg', 'look-back', 'challenge', 'players', 'ranks', 'big2'].includes(h)) return { view: h };
   if (h.startsWith('c-')) return { view: 'racer', id: h.slice(2) };
   if (h.startsWith('r-')) { const [id, k] = h.slice(2).split('.'); return { view: 'review', id, k: +k || 0 }; }
   return { view: 'home' };
@@ -258,6 +261,7 @@ function onRoute() {
   if (S.tsub && !(S.route.view === 'tour' && S.route.id === S.tsub.id)) { S.tsub.off(); S.tsub = null; }
   if (S.route.view === 'tour' && !S.tsub) subscribeTour(S.route.id);
   if (S.route.view === 'practice' && !S.practice) startPractice();
+  if (S.route.view === 'big2' && !S.b2) loadB2();
   if (S.route.view === 'challenge') loadRace(false);
   if (S.route.view === 'players') loadPlayers();
   if (applyUpdate()) return;
@@ -320,6 +324,7 @@ function render() {
   else if (v === 'challenge') html = isAdmin() ? renderChallenge() : renderHome();
   else if (v === 'players') html = devMode() ? renderPlayers() : renderHome();
   else if (v === 'ranks') html = renderRanks();
+  else if (v === 'big2') html = devMode() && S.b2 ? renderBig2(S.b2) : renderMissing('game');
   else if (v === 'review') { const g = gameById(S.route.id); html = !g || !canReview(g) ? renderMissing('game') : S.route.k ? renderDealReview(g, S.route.k) : renderReview(g); }
   else if (v === 'racer') html = isAdmin() ? renderRacer(S.route.id) : renderHome();
   else if (v === 'practice') html = renderGame(S.practice);
@@ -347,6 +352,7 @@ function render() {
   hideSplash();
   document.body.classList.toggle('tabs', tabs);
   resolveNames();
+  b2Tick();
 }
 function topBar(title, left = '', right = '') {
   return `<header class="topbar"><div class="tl">${left}</div><h1>${title}</h1><div class="tr">${right}</div></header>`;
@@ -582,8 +588,8 @@ function renderHome() {
   return `${head}${profile}${notice() ? `<div class="pad">${notice()}</div>` : ''}
     <div class="glist">
       ${invites.length ? `<div class="listhead">Game Invites (${invites.length})</div><div class="rows invs">${invites.map(inviteRow).join('')}</div>` : ''}
-      <div class="listhead">Games (${live.length})</div>
-      <div class="rows">${live.length ? live.map(gameRow).join('') : `<div class="pad"><div class="empty">${empty}</div></div>`}</div>
+      <div class="listhead">Games (${live.length + (b2Row() ? 1 : 0)})</div>
+      <div class="rows">${b2Row()}${live.length ? live.map(gameRow).join('') : b2Row() ? '' : `<div class="pad"><div class="empty">${empty}</div></div>`}</div>
       ${finished.length ? `<div class="listhead">Archive (${finished.length})</div><div class="rows arch">${finished.map(gameRow).join('')}</div>` : ''}
     </div>
     ${renderModal()}`;
@@ -661,7 +667,7 @@ function playerRow(id, name, sub) {
 }
 function renderNew() {
   const on = online();
-  const canCreate = !!S.ng.pick && (S.ng.pick === 'bot' || on);
+  const canCreate = !!S.ng.pick && (S.ng.pick === 'bot' || (on && !isB2()));
   const head = topBar('New Game',
     on ? `<button class="iconbtn" data-act="search" aria-label="Find a player by username" aria-expanded="${S.ng.searching}">${ICON.search}</button>` : '',
     `<button class="createbtn" data-act="create" ${canCreate ? '' : 'disabled'}>${S.ng.pick && S.ng.pick !== 'bot' ? 'Invite' : 'Create'}</button>`);
@@ -675,16 +681,17 @@ function renderNew() {
 
   return `${head}
   <div class="tiles">
-    <button class="tile" data-act="modal" data-m="game"><span class="ti">${ICON.cards}</span><span class="tl">${GAMES[S.ng.variant].name}<br><small>(2 players)</small></span><span class="caret">${ICON.caret}</span></button>
+    <button class="tile" data-act="modal" data-m="game"><span class="ti">${ICON.cards}</span><span class="tl">${isB2() ? 'Big 2' : GAMES[S.ng.variant].name}<br><small>(${isB2() ? S.ng.b2n : 2} players)</small></span><span class="caret">${ICON.caret}</span></button>
     <button class="tile" data-act="modal" data-m="goal"><span class="ti">${ICON.flag}</span><span class="tl big">${esc(goalText(S.ng.deals, S.ng.target))}</span><span class="caret">${ICON.caret}</span></button>
   </div>
   ${notice() ? `<div class="pad">${notice()}</div>` : ''}
-  ${on && S.ng.searching ? `<form class="searchbar" data-form="challenge"><span class="at"><span>@</span><input type="text" id="opp" maxlength="15" placeholder="username" aria-label="Username to find" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search"></span><button class="btn sm" type="submit">Find</button></form>` : ''}
-  ${S.ng.found && !seen.has(S.ng.found) ? `<div class="listhead">Search result</div><div class="rows">${playerRow(S.ng.found, want(S.ng.found), handleOf(S.ng.found))}</div>` : ''}
-  ${on ? `<div class="listhead">Recently Played</div><div class="rows">${recent.length ? recent.slice(0, 10).map(id => playerRow(id, want(id), handleOf(id))).join('') : `<div class="pad"><div class="empty">No one yet. Tap 🔍 to find a friend by @username, or invite them with a link below.</div></div>`}</div>` : ''}
+  ${isB2() ? `<div class="pad"><div class="empty">Big 2 is practice only for now. Online games come next.</div></div>` : ''}
+  ${on && !isB2() && S.ng.searching ? `<form class="searchbar" data-form="challenge"><span class="at"><span>@</span><input type="text" id="opp" maxlength="15" placeholder="username" aria-label="Username to find" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search"></span><button class="btn sm" type="submit">Find</button></form>` : ''}
+  ${!isB2() && S.ng.found && !seen.has(S.ng.found) ? `<div class="listhead">Search result</div><div class="rows">${playerRow(S.ng.found, want(S.ng.found), handleOf(S.ng.found))}</div>` : ''}
+  ${on && !isB2() ? `<div class="listhead">Recently Played</div><div class="rows">${recent.length ? recent.slice(0, 10).map(id => playerRow(id, want(id), handleOf(id))).join('') : `<div class="pad"><div class="empty">No one yet. Tap 🔍 to find a friend by @username, or invite them with a link below.</div></div>`}</div>` : ''}
   <div class="listhead">Suggested Players</div>
-  <div class="rows">${playerRow('bot', 'House bot (Practice)', 'Plays on your phone, no account needed')}</div>
-  ${on && INVITE_LINKS ? `<div class="listhead">Invite a Friend</div><div class="rows"><button class="grow-row" data-act="invite"><span class="av lg" style="background:rgba(255,255,255,.2)" aria-hidden="true">${ICON.share}</span><div class="gi"><div class="t n">Invite with a link</div><div class="s h">Send a link by text or WhatsApp</div></div></button></div>` : ''}
+  <div class="rows">${isB2() ? playerRow('bot', 'House bots (Practice)', `You against ${S.ng.b2n - 1} bot${S.ng.b2n > 2 ? 's' : ''}, on your phone`) : playerRow('bot', 'House bot (Practice)', 'Plays on your phone, no account needed')}</div>
+  ${on && !isB2() && INVITE_LINKS ? `<div class="listhead">Invite a Friend</div><div class="rows"><button class="grow-row" data-act="invite"><span class="av lg" style="background:rgba(255,255,255,.2)" aria-hidden="true">${ICON.share}</span><div class="gi"><div class="t n">Invite with a link</div><div class="s h">Send a link by text or WhatsApp</div></div></button></div>` : ''}
   ${renderModal()}`;
 }
 /** Pop-ups for the new game flow: choose the game type, or set the goal. */
@@ -694,9 +701,11 @@ function renderModal() {
     <div class="mcard" role="dialog" aria-label="Select game">
       <div class="mhead"><button class="iconbtn" data-act="modal" data-m="" aria-label="Close">${ICON.x}</button><h2>Select Game</h2><span></span></div>
       <div class="shead">Games</div>
-      ${Object.entries(GAMES).map(([v, gm]) => { const on = S.ng.variant === v; return `<button class="grow-row pick" data-act="variant" data-v="${v}" role="radio" aria-checked="${on}"><span class="av lg ${gm.cls || ''}" ${gm.color ? `style="background:${gm.color}"` : ''} aria-hidden="true">${v === 'jokers' ? '<span class="jkicon">★</span>' : v === 'fog' ? FOG_ICON : v === 'royal' ? ROYAL_ICON : ICON.cards}</span><div class="gi"><div class="t n">${gm.name}</div><div class="s h">${gm.sub}</div></div>${radio(on)}</button>`; }).join('')}
-      <div class="shead">Coming soon</div>
-      <div class="grow-row soon" aria-label="Big 2, coming soon"><span class="av lg" style="background:#e8365d" aria-hidden="true">${BIG2_ICON}</span><div class="gi"><div class="t n">Big 2</div><div class="s h">Shed your cards · 2s are high</div></div></div>
+      ${Object.entries(GAMES).map(([v, gm]) => { const on = !isB2() && variantOf({ variant: S.ng.variant }) === v; return `<button class="grow-row pick" data-act="variant" data-v="${v}" role="radio" aria-checked="${on}"><span class="av lg ${gm.cls || ''}" ${gm.color ? `style="background:${gm.color}"` : ''} aria-hidden="true">${v === 'jokers' ? '<span class="jkicon">★</span>' : v === 'fog' ? FOG_ICON : v === 'royal' ? ROYAL_ICON : ICON.cards}</span><div class="gi"><div class="t n">${gm.name}</div><div class="s h">${gm.sub}</div></div>${radio(on)}</button>`; }).join('')}
+      ${devMode() ? `<button class="grow-row pick" data-act="variant" data-v="big2" role="radio" aria-checked="${isB2()}"><span class="av lg" style="background:#e8365d" aria-hidden="true">${BIG2_ICON}</span><div class="gi"><div class="t n">Big 2 <span class="devtag">DEV</span></div><div class="s h">Shed your cards · 2s are high</div></div>${radio(isB2())}</button>
+      ${isB2() ? `<div class="b2n" role="radiogroup" aria-label="Players">${[2, 3, 4].map(n => `<button class="${S.ng.b2n === n ? 'on' : ''}" data-act="b2n" data-n="${n}" role="radio" aria-checked="${S.ng.b2n === n}">${n} players</button>`).join('')}</div>` : ''}`
+      : `<div class="shead">Coming soon</div>
+      <div class="grow-row soon" aria-label="Big 2, coming soon"><span class="av lg" style="background:#e8365d" aria-hidden="true">${BIG2_ICON}</span><div class="gi"><div class="t n">Big 2</div><div class="s h">Shed your cards · 2s are high</div></div></div>`}
       <div class="mfoot"><button class="btn go wide big" data-act="gamecontinue">CONTINUE ›</button></div>
     </div></div>`;
   if (m === 'goal') {
@@ -1537,6 +1546,159 @@ function renderTour(t) {
 }
 
 /* ---------------- practice ---------------- */
+/* ---------------- Big 2: practice against 1-3 bots (Developer mode for now) ---------------- */
+const isB2 = () => S.ng.variant === 'big2' && devMode();
+const B2_BOTS = [['Ava', '#d264d8'], ['Ben', '#7a6ff0'], ['Cleo', '#e89a2c']];
+const B2_KEY = 'flops-big2';
+const b2Name = i => (i === 0 ? 'You' : B2_BOTS[i - 1][0]);
+function startBig2(n = 4, deals = 5, target = 0) {
+  const seed = randHex(16);
+  S.b2 = { id: 'b2-' + randHex(4), n, deals, target, k: 1, seed, st: B2.newHand(seed + ':1', n), tot: Array(n).fill(0), hist: [], over: false, sel: [], at: Date.now() };
+  b2Auto(); saveB2();
+}
+function saveB2() { try { localStorage.setItem(B2_KEY, JSON.stringify(S.b2)); } catch {} }
+function loadB2() { const b = readJSON(B2_KEY); if (b && b.st && b.st.hands) { S.b2 = b; b2Auto(); } }
+/** A row on Home for a Big 2 practice match that isn't finished. */
+function b2Row() {
+  if (!devMode()) return '';
+  if (!S.b2) loadB2();
+  const b = S.b2;
+  if (!b || b.over) return '';
+  const mine = b.tot[0];
+  return `<button class="grow-row" data-act="go" data-to="big2"><span class="av lg" style="background:#e8365d" aria-hidden="true">${BIG2_ICON}</span>
+    <div class="gi"><div class="t">Big 2 practice</div><div class="s">${b.n} players · Hand ${b.k}${b.deals ? ' of ' + b.deals : ''}${b.st.turn === 0 && b.st.winner == null ? ' · <span class="turn">Your turn</span>' : ''}</div></div>
+    <div class="gr"><span class="tag ${mine > 0 ? 'up' : mine < 0 ? 'down' : ''}">${mine > 0 ? '+' : mine < 0 ? '−' : ''}${Math.abs(mine)}</span><div class="ago">${ago(b.at)}</div></div></button>`;
+}
+/** Single on the table and the next player has one card: only your highest can be picked (or nothing, if it can't win). */
+function b2Locked(b) {
+  const s = b.st;
+  if (s.turn !== 0 || s.winner != null || !s.table || s.table.cards.length !== 1 || !B2.mustHighest(s, 0)) return null;
+  const hi = B2.highest(s.hands[0]);
+  return B2.whyNot(s, 0, [hi]) ? new Set(s.hands[0]) : new Set(s.hands[0].filter(c => c !== hi));
+}
+function b2Auto() {
+  const b = S.b2, lock = b2Locked(b);
+  b.sel = lock ? b.st.hands[0].filter(c => !lock.has(c)) : [];
+}
+function b2Toggle(c) {
+  const b = S.b2;
+  if (!b || b.st.winner != null) return;
+  const lock = b2Locked(b);
+  if (lock && lock.has(c)) return;
+  b.sel = b.sel.includes(c) ? b.sel.filter(x => x !== c) : [...b.sel, c];
+  tone([660], 0.04); buzz(6);
+  render();
+}
+function b2After() {
+  const b = S.b2, s = b.st;
+  b.at = Date.now();
+  if (s.winner != null) {
+    const pts = B2.handPoints(s);
+    b.tot = b.tot.map((t, i) => t + pts[i]);
+    b.hist.push({ pts, left: s.hands.map(h => h.slice()) });
+    b.over = (!!b.deals && b.k >= b.deals) || (!!b.target && Math.max(...b.tot) >= b.target);
+    b.sel = [];
+  } else if (s.turn === 0) b2Auto();
+  saveB2();
+  render();
+}
+function b2Play() {
+  const b = S.b2;
+  if (!b || B2.whyNot(b.st, 0, b.sel)) return;
+  b.st = B2.play(b.st, 0, b.sel); b.sel = [];
+  buzz(8);
+  b2After();
+}
+function b2Pass() {
+  const b = S.b2;
+  if (!b || !B2.canPass(b.st, 0)) return;
+  b.st = B2.pass(b.st, 0); b.sel = [];
+  b2After();
+}
+function b2Next() {
+  const b = S.b2;
+  if (!b || b.st.winner == null || b.over) return;
+  b.k++;
+  b.st = B2.newHand(b.seed + ':' + b.k, b.n);
+  b2Auto(); saveB2(); render();
+}
+let b2Timer = null;
+/** Bots take their turn a moment after the screen shows it's theirs. */
+function b2Tick() {
+  const b = S.b2;
+  if (b2Timer || !b || S.route.view !== 'big2' || b.st.winner != null || b.st.turn === 0) return;
+  b2Timer = setTimeout(() => {
+    b2Timer = null;
+    const b = S.b2;
+    if (!b || S.route.view !== 'big2' || b.st.winner != null || b.st.turn === 0) return;
+    const i = b.st.turn, m = B2.botMove(b.st, i);
+    b.st = m ? B2.play(b.st, i, m) : B2.pass(b.st, i);
+    b2After();
+  }, 900);
+}
+const B2_POS = { 2: [null, 't'], 3: [null, 'tl', 'tr'], 4: [null, 'l', 't', 'r'] };
+function b2Seat(b, i) {
+  const s = b.st, n = s.hands[i].length, pos = B2_POS[b.n][i];
+  const fan = `<span class="b2fan">${Array.from({ length: Math.min(n, 8) }, (_, j, a = Math.min(n, 8)) => `<span class="card back" style="transform:rotate(${((j - (a - 1) / 2) * 7).toFixed(1)}deg)"></span>`).join('')}</span>`;
+  const turn = s.winner == null && s.turn === i;
+  return `<div class="b2seat ${pos} ${n === 1 ? 'one' : ''} ${turn ? 'turn' : ''}">
+    <span class="av" style="background:${B2_BOTS[i - 1][1]}">${b2Name(i)[0]}</span><b>${b2Name(i)}</b>${n ? fan : ''}
+    <span class="cnt">${n} card${n === 1 ? '' : 's'}</span>
+    <span class="st">${turn ? 'Thinking…' : s.passed[i] ? 'Passed' : ''}</span></div>`;
+}
+const b2Sorted = h => (S.b2sort === 'suit' ? h.slice().sort((a, b) => B2.SUITO.indexOf(a[1]) - B2.SUITO.indexOf(b[1]) || B2.val(a) - B2.val(b)) : B2.asc(h));
+function renderBig2(b) {
+  const s = b.st, me = s.hands[0], myTurn = s.turn === 0 && s.winner == null;
+  const head = `<div class="tbar">
+    <button class="pillbtn" data-act="go" data-to="" aria-label="Back to home">${ICON.back}</button>
+    <div class="ttl"><div class="vs">Big 2 · ${b.n} players</div><div class="sub">Hand ${b.k}${b.deals ? ' of ' + b.deals : ''}${b.target ? ' · first to ' + b.target : ''} · practice</div></div><div></div></div>`;
+  // The table: last play in the middle
+  const last = s.table;
+  const lastBy = last ? (last.by === 0 ? 'You' : b2Name(last.by)) : '';
+  const centre = last
+    ? `<div class="b2pile">${last.cards.map(c => cardHTML(c)).join('')}</div><div class="b2lbl">${lastBy} played ${esc(B2.comboName(last.cards))}</div>`
+    : `<div class="b2lbl">${s.log.length ? (s.turn === 0 ? 'Everyone passed · your lead' : `${b2Name(s.turn)} leads`) : `${s.turn === 0 ? 'You start' : b2Name(s.turn) + ' starts'} · ${esc(B2.comboName([s.mustHave]))} must be played`}</div>`;
+  // Your hand, two rows
+  const lock = b2Locked(b), sel = new Set(b.sel);
+  const why = myTurn ? B2.whyNot(s, 0, b.sel) : '';
+  const c = myTurn && !why ? B2.combo(b.sel) : null;
+  const hand = b2Sorted(me), top = Math.ceil(hand.length / 2);
+  const per = Math.max(top, 1), room = Math.min(window.innerWidth || 390, 560) - 24;
+  const w = Math.min(60, Math.floor(room / (per * 0.84 + 0.16)));
+  const cardEl = x => cardHTML(x, (sel.has(x) ? 'sel ' : '') + (lock && lock.has(x) ? 'lock' : ''), myTurn && !(lock && lock.has(x)) ? `role="button" tabindex="0" data-act="b2card" data-c="${x}"` : '');
+  const rows = `<div class="b2hand" style="--w:${w}px"><div class="rw">${hand.slice(0, top).map(cardEl).join('')}</div><div class="rw">${hand.slice(top).map(cardEl).join('')}</div></div>`;
+  // The red line: the player after you has one card and it's a single (on the table, or the one you've picked to lead).
+  const nextOne = myTurn && B2.mustHighest(s, 0);
+  const single = s.table ? s.table.cards.length === 1 : b.sel.length === 1;
+  const warn = nextOne && single ? `<div class="b2warn">${b2Name(1)} has one card left. You MUST play your highest</div>` : '';
+  const hint = s.winner != null ? '' : myTurn
+    ? (b.sel.length && why ? why : s.table ? `Your turn · beat ${esc(B2.comboName(s.table.cards))}` : s.mustHave ? `Your turn · play ${esc(B2.comboName([s.mustHave]))}` : 'Your turn · you lead')
+    : `${b2Name(s.turn)} is thinking…`;
+  const label = c ? 'PLAY ' + (c.t === 1 ? B2.comboName(b.sel) : c.t === 2 ? 'PAIR' : c.t === 3 ? 'THREE' : B2.FIVE[c.k].toUpperCase()) : 'PLAY';
+  const bar = `<div class="b2bar"><button class="b2sort" data-act="b2sort" aria-label="Sort by ${S.b2sort === 'rank' ? 'suit' : 'rank'}">SORT</button>
+    <button class="btn b2pass" data-act="b2pass" ${B2.canPass(s, 0) ? '' : 'disabled'}>PASS</button>
+    <button class="btn go b2play" data-act="b2play" ${c ? '' : 'disabled'}>${esc(label)}</button></div>`;
+  const mine = `<div class="b2me"><span>You · ${b.tot[0]} pts · ${me.length} card${me.length === 1 ? '' : 's'}</span>${hint ? `<span class="hint ${myTurn ? 'go' : ''}">${hint}</span>` : ''}</div>`;
+  const seats = Array.from({ length: b.n - 1 }, (_, j) => b2Seat(b, j + 1)).join('');
+  return `<div class="table b2 n${b.n}">${head}<div class="b2mid"><div class="b2felt"></div>${seats}<div class="b2centre">${centre}</div></div>${mine}${warn}${rows}${bar}</div>${s.winner != null ? renderB2End(b) : ''}`;
+}
+function renderB2End(b) {
+  const h = b.hist[b.hist.length - 1], s = b.st;
+  const order = [...Array(b.n).keys()].sort((x, y) => b.tot[y] - b.tot[x]);
+  const best = Math.max(...b.tot), champs = order.filter(i => b.tot[i] === best);
+  const title = b.over ? (champs.length > 1 ? "It's a draw" : champs[0] === 0 ? 'You won the match!' : `${b2Name(champs[0])} won the match`) : s.winner === 0 ? 'You won the hand!' : `${b2Name(s.winner)} won the hand`;
+  const rows = [...Array(b.n).keys()].map(i => {
+    const left = h.left[i];
+    return `<div class="b2res ${i === s.winner ? 'win' : ''}"><span class="av" style="background:${i === 0 ? 'var(--go)' : B2_BOTS[i - 1][1]}">${b2Name(i)[0]}</span>
+      <div class="gi"><b>${b2Name(i)}</b><div class="b2left">${left.length ? B2.asc(left).map(x => cardHTML(x)).join('') : '<small>Out</small>'}</div></div>
+      <div class="b2pts"><b class="${h.pts[i] > 0 ? 'up' : h.pts[i] < 0 ? 'down' : ''}">${h.pts[i] > 0 ? '+' : ''}${h.pts[i]}</b><small>${b.tot[i]} total</small></div></div>`;
+  }).join('');
+  return `<div class="modal"><div class="mcard b2end" role="dialog" aria-modal="true" aria-labelledby="b2t">
+    <h2 id="b2t">${title}</h2><p class="muted">${b.over ? 'Final scores' : `Hand ${b.k}${b.deals ? ' of ' + b.deals : ''}`} · points per card left: ×1 up to 7, ×2 for 8–10, ×3 for 11–12, ×4 for 13+</p>
+    ${rows}
+    <div class="b2foot">${b.over ? `<button class="btn wide" data-act="go" data-to="">HOME</button><button class="btn go wide" data-act="b2again">PLAY AGAIN</button>` : `<button class="btn go wide" data-act="b2next">NEXT HAND</button>`}</div>
+  </div></div>`;
+}
 function startPractice(deals = 5, target = 0, variant = 'classic') {
   S.practice = { id: 'practice-' + randHex(4), local: true, p1: 'you', p2: 'bot', deals, target, deal: 1, seed: randHex(16), picks: {}, ...variantField(variant) };
   botMove(S.practice);
@@ -1700,7 +1862,14 @@ async function act(a, el, e) {
     case 'practice-new': if (S.endModal) markEndSeen(S.endModal); S.endModal = null; startPractice(S.practice ? S.practice.deals : 5, S.practice ? S.practice.target : 0, variantOf(S.practice)); render(); return toTop();
     case 'newgame': S.ng.modal = 'game'; return render();
     case 'modal': S.ng.modal = el.dataset.m || null; return render();
-    case 'variant': S.ng.variant = GAMES[el.dataset.v] ? el.dataset.v : 'classic'; return render();
+    case 'variant': S.ng.variant = el.dataset.v === 'big2' && devMode() ? 'big2' : GAMES[el.dataset.v] ? el.dataset.v : 'classic'; return render();
+    case 'b2n': S.ng.b2n = [2, 3, 4].includes(+el.dataset.n) ? +el.dataset.n : 4; return render();
+    case 'b2card': return b2Toggle(el.dataset.c);
+    case 'b2play': return b2Play();
+    case 'b2pass': return b2Pass();
+    case 'b2sort': S.b2sort = S.b2sort === 'rank' ? 'suit' : 'rank'; return render();
+    case 'b2next': return b2Next();
+    case 'b2again': startBig2(S.b2 ? S.b2.n : 4, S.b2 ? S.b2.deals : 5, S.b2 ? S.b2.target : 0); render(); return toTop();
     case 'gamecontinue': S.ng.modal = null; return S.route.view === 'new' ? render() : go('new');
     case 'goalok': S.ng.modal = null; return render();
     case 'pick': S.ng.pick = S.ng.pick === el.dataset.id ? null : el.dataset.id; return render();
@@ -1708,7 +1877,9 @@ async function act(a, el, e) {
     case 'create': {
       const pick = S.ng.pick;
       if (!pick) return;
+      if (pick === 'bot' && isB2()) { startBig2(S.ng.b2n, S.ng.deals, S.ng.target); return go('big2'); }
       if (pick === 'bot') { startPractice(S.ng.deals, S.ng.target, S.ng.variant); return go('practice'); }
+      if (isB2()) return;
       if (!S.api) return;
       el.disabled = true;
       const id = newId('g'), now = Date.now();
