@@ -72,6 +72,8 @@ function makeBackend(db, auth, me, fb) {
         return 'ok';
       });
     },
+    /** Your win count against real players, so others can show your rank badge. */
+    setWins(wins) { return db.doc('players/' + me).set({ wins, updatedAt: now() }, { merge: true }); },
     async setName(name) {
       await db.doc('players/' + me).set({ name, updatedAt: now() }, { merge: true });
       nameCache[me] = { ...nameCache[me], name };
@@ -86,7 +88,7 @@ function makeBackend(db, auth, me, fb) {
       const out = {};
       await Promise.all(ids.map(async id => {
         if (id in nameCache) { out[id] = nameCache[id]; return; }
-        try { const s = await db.doc('players/' + id).get(); const d = s.exists ? s.data() : {}; nameCache[id] = { name: d.name || '', username: d.username || '' }; out[id] = d; }
+        try { const s = await db.doc('players/' + id).get(); const d = s.exists ? s.data() : {}; nameCache[id] = { name: d.name || '', username: d.username || '', wins: d.wins || 0 }; out[id] = d; }
         catch { out[id] = {}; }
       }));
       return out;
