@@ -491,6 +491,11 @@ body.home .tabbar{position:relative;margin-inline:calc(-1 * max(18px, env(safe-a
 
 /* ---------------- challenge (private) ---------------- */
 .topbar.two{grid-template-columns:88px 1fr 88px}
+.topbar .tl{display:flex;align-items:center;gap:2px}
+.prow .s{font-size:13px;font-weight:700;opacity:.7;line-height:1.35}
+.prow .pno{width:22px;text-align:center;font-weight:900;opacity:.55;flex:none}
+.prow .pw{font-size:24px;font-weight:900;text-align:center;line-height:1}
+.prow .pw small{display:block;font-size:11px;font-weight:800;opacity:.65}
 .topbar .tr{display:flex;align-items:center;gap:2px}
 .iconbtn.dotted{position:relative}
 .redot{position:absolute;top:4px;right:4px;width:11px;height:11px;border-radius:50%;background:#f0436a;box-shadow:0 0 0 2px var(--navy)}
