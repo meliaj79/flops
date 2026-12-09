@@ -12,4 +12,5 @@ export const BADGES = {
 export const HOLDERS = {
   lukestrong: ['pride'],
   jack: ['dev'],
+  michael_147: ['goat'],
 };
