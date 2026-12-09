@@ -156,6 +156,8 @@ function makeBackend(db, auth, me, fb) {
     },
     /** Every player with their achievement counters (for the private Challenge screen). Map of id → profile. */
     async racers() { return toMap(await db.collection('players').limit(500).get()); },
+    /** Every online match ever played (for the private Players screen in Developer mode). Map of id → game. */
+    async allGames() { return toMap(await db.collection('games').get()); },
     /** Every match a player has been in, to count their achievements again. Map of id → game. */
     async gamesOf(uid) {
       const [a, b] = await Promise.all(['p1', 'p2'].map(seat => db.collection('games').where(seat, '==', uid).get()));

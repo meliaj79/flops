@@ -1,12 +1,12 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, handKind, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=54';
-import { connect } from './backend.js?v=54';
-import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=54';
-import { BADGES, HOLDERS } from './badges.js?v=54';
-import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS, AUTOSPLIT_USERS, bestSplit } from './review.js?v=54';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, handKind, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=55';
+import { connect } from './backend.js?v=55';
+import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=55';
+import { BADGES, HOLDERS } from './badges.js?v=55';
+import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS, AUTOSPLIT_USERS, bestSplit } from './review.js?v=55';
 
-const VERSION = '1.0.54';
+const VERSION = '1.0.55';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -217,6 +217,8 @@ const ICON = {
   chev: svg('<path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>', 18),
   home: svg('<path fill="currentColor" d="M12 3 3 10.5V21h6.5v-6h5v6H21V10.5z"/>', 26),
   plus: svg('<rect x="3" y="4" width="11" height="15" rx="2" fill="currentColor" opacity=".55"/><rect x="7" y="2" width="11" height="15" rx="2" fill="currentColor"/><path d="M18 15v6M15 18h6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>', 26),
+  reload: svg('<path d="M19 12a7 7 0 1 1-2.1-5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M19.5 3.5v5h-5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>', 24),
+  people: svg('<circle cx="9" cy="8" r="3.6" fill="currentColor"/><path d="M2 20c0-4 3.1-6.6 7-6.6s7 2.6 7 6.6z" fill="currentColor"/><circle cx="17" cy="9" r="2.8" fill="currentColor" opacity=".6"/><path d="M15.6 13.6c3.6-.4 6.4 1.9 6.4 5.6h-4.4c0-2.3-.7-4.2-2-5.6z" fill="currentColor" opacity=".6"/>', 26),
   trophy: svg('<path fill="currentColor" d="M7 3h10v2h3v3a4 4 0 0 1-4 4h-.3A5 5 0 0 1 13 14.9V18h3v3H8v-3h3v-3.1A5 5 0 0 1 8.3 12H8a4 4 0 0 1-4-4V5h3zm0 4H6v1a2 2 0 0 0 1 1.7zm10 0v2.7A2 2 0 0 0 18 8V7z"/>', 26),
   more: svg('<circle cx="5" cy="12" r="2.4" fill="currentColor"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/><circle cx="19" cy="12" r="2.4" fill="currentColor"/>', 26),
   search: svg('<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="3"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>', 28),
@@ -237,7 +239,7 @@ function parseRoute() {
   // Invite links carry the sender's name after a ~ (#g-<id>~Jack) so it can be shown before logging in.
   if (h.startsWith('g-')) { const [id, from] = h.slice(2).split('~'); let name = ''; try { name = decodeURIComponent(from || ''); } catch {} return { view: 'game', id, from: name.slice(0, 24) }; }
   if (h.startsWith('t-')) return { view: 'tour', id: h.slice(2) };
-  if (['practice', 'rules', 'new', 'tours', 'settings', 'look', 'look-bg', 'look-back', 'challenge'].includes(h)) return { view: h };
+  if (['practice', 'rules', 'new', 'tours', 'settings', 'look', 'look-bg', 'look-back', 'challenge', 'players'].includes(h)) return { view: h };
   if (h.startsWith('c-')) return { view: 'racer', id: h.slice(2) };
   if (h.startsWith('r-')) { const [id, k] = h.slice(2).split('.'); return { view: 'review', id, k: +k || 0 }; }
   return { view: 'home' };
@@ -250,6 +252,7 @@ function onRoute() {
   if (S.route.view === 'tour' && !S.tsub) subscribeTour(S.route.id);
   if (S.route.view === 'practice' && !S.practice) startPractice();
   if (S.route.view === 'challenge') loadRace(false);
+  if (S.route.view === 'players') loadPlayers();
   if (applyUpdate()) return;
   syncGameSub();
   syncChat();
@@ -308,6 +311,7 @@ function render() {
   else if (v === 'look-bg') html = renderPicker('bg');
   else if (v === 'look-back') html = renderPicker('back');
   else if (v === 'challenge') html = isAdmin() ? renderChallenge() : renderHome();
+  else if (v === 'players') html = devMode() ? renderPlayers() : renderHome();
   else if (v === 'review') { const g = gameById(S.route.id); html = !g || !canReview(g) ? renderMissing('game') : S.route.k ? renderDealReview(g, S.route.k) : renderReview(g); }
   else if (v === 'racer') html = isAdmin() ? renderRacer(S.route.id) : renderHome();
   else if (v === 'practice') html = renderGame(S.practice);
@@ -550,7 +554,8 @@ function renderHome() {
   if (needsSetup()) return topBar('Flops') + renderSetup();
   const palette = `<button class="iconbtn" data-act="go" data-to="look" aria-label="Customise">${ICON.palette}</button>`;
   const trophy = isAdmin() ? `<button class="iconbtn dotted" data-act="go" data-to="challenge" aria-label="Challenge${S.raceNew ? ', someone new has finished' : ''}">${ICON.trophy}${S.raceNew ? '<span class="redot"></span>' : ''}</button>` : '';
-  const head = topBar(esc(S.myName || 'Flops'), gear, trophy + palette).replace('class="topbar"', `class="topbar${trophy ? ' two' : ''}"`);
+  const people = devMode() ? `<button class="iconbtn dotted" data-act="go" data-to="players" aria-label="Players">${ICON.people}</button>` : '';
+  const head = topBar(esc(S.myName || 'Flops'), gear + people, trophy + palette).replace('class="topbar"', `class="topbar${trophy || people ? ' two' : ''}"`);
   const mine = Object.values(S.games).filter(g => (g.p1 === S.me || g.p2 === S.me) && (INVITE_LINKS || g.p2));
   const turnFirst = (a, b) => (myTurnState(b).cls === 'turn') - (myTurnState(a).cls === 'turn') || (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
   // Invites to you sit on top; cancelled invites (and ones you declined) disappear.
@@ -749,7 +754,7 @@ function renderSettings() {
     <a class="srow link" href="privacy.html"><span class="grow">Privacy policy</span>${ICON.chev}</a>
     <div class="srow"><div class="grow"><div>Fair dealing</div><div class="small muted">Every deal is shuffled from a random seed created when the match starts. No real money is involved and nothing can be cashed out.</div></div></div>
     <div class="shead">Other</div>
-    ${AUTOSPLIT_USERS.includes(S.myHandle) ? tog('devMode', 'Developer mode', 'Places the best split for you at the start of each deal in Flops and Royal Flops. Nothing is locked in until you tap SET.') : ''}
+    ${AUTOSPLIT_USERS.includes(S.myHandle) ? tog('devMode', 'Developer mode', 'Places the best split for you at the start of each deal in Flops and Royal Flops. Nothing is locked in until you tap SET. Also adds the Players button next to Settings.') : ''}
     <div class="srow"><span class="grow">Version ${VERSION}</span></div>
     ${S.fb && S.auth === 'in' ? `<button class="srow link" data-act="logout"><span class="grow">Log out</span>${ICON.chev}</button>` : ''}
     ${acct ? (S.editing === 'delete'
@@ -965,6 +970,49 @@ async function checkRacer(uid) {
     S.checks[uid] = { A: countAch(fresh, games, uid) || fresh, games: counted };
   } catch (err) { console.warn('Check failed', err); S.checks[uid] = 'error'; }
   render();
+}
+
+/* ---------------- Players: everyone's wins against real players (Developer mode only) ---------------- */
+// Every online match is between two real players (practice games against the bot never leave the phone),
+// and nobody has a match from before they made their account, so this counts every win since they joined.
+const RANKS = [['Diamond', 500], ['Gold 3', 250], ['Gold 2', 200], ['Gold 1', 150], ['Silver 3', 100], ['Silver 2', 75], ['Silver 1', 50], ['Bronze 3', 25], ['Bronze 2', 15], ['Bronze 1', 5]];
+const rankFor = w => (RANKS.find(([, n]) => w >= n) || [''])[0];
+async function loadPlayers() {
+  if (!S.api || !devMode() || loadPlayers.busy) return;
+  loadPlayers.busy = true;
+  if (!Array.isArray(S.players)) S.players = null;
+  render();
+  try {
+    const [profiles, games] = await Promise.all([S.api.racers(), S.api.allGames()]);
+    const rows = {};
+    const row = uid => rows[uid] || (rows[uid] = { uid, pl: 0, w: 0, d: 0, l: 0 });
+    Object.values(games).forEach(g => {
+      if (!g || g.local || !g.p1 || !g.p2 || g.p1 === g.p2 || ['invited', 'declined', 'cancelled', 'waiting'].includes(g.status)) return;
+      const T = matchTotals(g);
+      if (!T.done) return;
+      [['p1', 'p2'], ['p2', 'p1']].forEach(([a, b]) => {
+        const r = row(g[a]); r.pl++;
+        if (T.winner === a) r.w++; else if (T.winner === b) r.l++; else r.d++;
+      });
+    });
+    S.players = Object.values(rows).map(r => {
+      const p = profiles[r.uid] || {};
+      if (r.uid !== S.me) { if (p.name) S.names[r.uid] = p.name; if (p.username) S.handles[r.uid] = p.username; }
+      return { ...r, name: p.name || '', handle: p.username || '' };
+    }).sort((x, y) => y.w - x.w || y.pl - x.pl || (x.name || x.handle).localeCompare(y.name || y.handle));
+    S.playersGames = Object.keys(games).length;
+  } catch (err) { console.warn('Players not loaded', err); S.players = 'error'; }
+  finally { loadPlayers.busy = false; }
+  render();
+}
+function renderPlayers() {
+  const reload = `<button class="iconbtn" data-act="players-reload" aria-label="Reload">${ICON.reload}</button>`;
+  if (!Array.isArray(S.players)) return `${topBar('Players', backBtn())}<div class="empty">${S.players === 'error' ? "Couldn't load the players. Check your connection and try again." : 'Counting everyone\'s matches…'}</div>`;
+  const ps = S.players, matches = ps.reduce((n, r) => n + r.pl, 0) / 2;
+  const row = (r, i) => `<div class="grow-row prow"><span class="pno">${i + 1}</span>${avatar(r.uid, 'lg')}<div class="gi"><div class="t">${nm(r.uid, esc(r.name || (r.handle ? '@' + r.handle : 'Unknown player')))}</div><div class="s">${r.handle ? "@" + esc(r.handle) + "<br>" : ""}${r.pl} played · ${r.w}W ${r.d}D ${r.l}L${rankFor(r.w) ? ' · ' + rankFor(r.w) : ''}</div></div><div class="gr"><div class="pw">${r.w}<small>win${r.w === 1 ? '' : 's'}</small></div></div></div>`;
+  return `${topBar('Players', backBtn(), reload)}
+  <p class="lnote small muted">${ps.length} player${ps.length === 1 ? '' : 's'} · ${matches} finished match${matches === 1 ? '' : 'es'}. Wins against real players since each account was made. Only Developer mode shows this.</p>
+  ${ps.length ? `<div class="rows">${ps.map(row).join('')}</div>` : '<div class="empty">No finished matches yet.</div>'}`;
 }
 
 function announceUnlocks(before, after) {
@@ -1559,6 +1607,7 @@ async function act(a, el, e) {
   switch (a) {
     case 'badge': showBadge(el); return;
     case 'rcheck': checkRacer(el.dataset.id); return;
+    case 'players-reload': S.players = null; loadPlayers(); return;
     case 'rvopen': if (S.endModal) markEndSeen(S.endModal); S.endModal = null; return go('r-' + el.dataset.id);
     case 'rvseat': S.rvSeat = el.dataset.s === 'p2' ? 'p2' : 'p1'; return render();
     case 'go': return go(el.dataset.to || '');
