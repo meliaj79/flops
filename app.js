@@ -1,13 +1,13 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, handKind, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=56';
-import { connect } from './backend.js?v=56';
-import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=56';
-import { BADGES, HOLDERS } from './badges.js?v=56';
-import { RANKS, RING, tierOf, rankIndex, rankProgress, countable, resultsOf } from './ranks.js?v=56';
-import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS, AUTOSPLIT_USERS, bestSplit } from './review.js?v=56';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, handKind, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=57';
+import { connect } from './backend.js?v=57';
+import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=57';
+import { BADGES, HOLDERS } from './badges.js?v=57';
+import { RANKS, RING, tierOf, rankIndex, rankProgress, countable, resultsOf } from './ranks.js?v=57';
+import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS, AUTOSPLIT_USERS, bestSplit } from './review.js?v=57';
 
-const VERSION = '1.0.56';
+const VERSION = '1.0.57';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -1087,8 +1087,7 @@ function renderRanks() {
   <div class="rkroad" role="img" aria-label="${cur < 0 ? 'No rank yet' : 'You are ' + r.name}, ${w} wins">
     <svg viewBox="0 0 360 640" aria-hidden="true"><path d="${roadPath(9)}" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="10" stroke-linecap="round" stroke-dasharray="1 16"/>${cur > 0 ? `<path d="${roadPath(cur)}" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/>` : ''}</svg>
     ${nodes}<span class="ryou" style="${pc(you[0], you[1])}">YOU · ${w}</span>
-  </div>
-  <p class="lnote small muted">Every match you win against a real player counts, back to when you made your account. Games against the bot don't.</p>`;
+  </div>`;
 }
 function renderRankUp(ix) {
   const r = RANKS[ix];
