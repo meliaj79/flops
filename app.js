@@ -1,12 +1,13 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, handKind, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=55';
-import { connect } from './backend.js?v=55';
-import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=55';
-import { BADGES, HOLDERS } from './badges.js?v=55';
-import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS, AUTOSPLIT_USERS, bestSplit } from './review.js?v=55';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, handKind, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=56';
+import { connect } from './backend.js?v=56';
+import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=56';
+import { BADGES, HOLDERS } from './badges.js?v=56';
+import { RANKS, RING, tierOf, rankIndex, rankProgress, countable, resultsOf } from './ranks.js?v=56';
+import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS, AUTOSPLIT_USERS, bestSplit } from './review.js?v=56';
 
-const VERSION = '1.0.55';
+const VERSION = '1.0.56';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -24,6 +25,8 @@ const S = {
   ng: { variant: 'classic', pick: null, deals: 5, target: 0, searching: false, found: null, modal: null },
   // Customise: your achievement counters (null until loaded), and which item each picker is showing.
   ach: null, lookIx: null,
+  // Ranks: your result in every finished match (id → w/d/l, loaded in full once), your win count, and other players' saved win counts.
+  myResults: null, myWins: 0, wins: {}, rankUp: null,
 };
 // Set-a-goal slider stops. 0 means no limit.
 const HANDS = [0, 1, 3, 5, 10, 15, 25, 50, 100, 200]; // slider bottom to top; 0 = unlimited
@@ -123,7 +126,7 @@ async function resolveNames() {
   if (!miss.length || !S.api) return;
   miss.forEach(i => S.pending.add(i));
   const ps = await S.api.profiles(miss).catch(() => ({}));
-  miss.forEach(i => { S.names[i] = (ps[i] && ps[i].name) || ''; if (ps[i] && ps[i].username) S.handles[i] = ps[i].username; });
+  miss.forEach(i => { S.names[i] = (ps[i] && ps[i].name) || ''; if (ps[i] && ps[i].username) S.handles[i] = ps[i].username; if (ps[i] && ps[i].wins) S.wins[i] = ps[i].wins; });
   render();
 }
 /* ---------------- badges ---------------- */
@@ -133,19 +136,23 @@ function badgesOf(id) {
   return (h && HOLDERS[h]) || [];
 }
 /** A name with its badges after it. text must already be escaped. */
+/** A player's win count: yours counted from your matches, everyone else's from their profile. */
+const winsOf = id => (id === S.me || id === 'you' ? S.myWins : S.wins[id] || 0);
 function nm(id, text) {
-  const bs = badgesOf(id);
-  if (!bs.length) return text;
-  return `<span class="nmw"><span class="nmt">${text}</span>${bs.map(b => `<span class="bdg bdg-${b}" role="button" tabindex="0" data-act="badge" data-b="${b}" aria-label="Badge: ${esc(BADGES[b].name)}"></span>`).join('')}</span>`;
+  const bs = badgesOf(id), rx = id && id !== 'bot' ? rankIndex(winsOf(id)) : -1;
+  if (!bs.length && rx < 0) return text;
+  const rank = rx < 0 ? '' : `<span class="bdg bdg-rank bdg-r-${RANKS[rx].id}" role="button" tabindex="0" data-act="badge" data-b="r-${RANKS[rx].id}" aria-label="Rank: ${RANKS[rx].name}"></span>`;
+  return `<span class="nmw"><span class="nmt">${text}</span>${rank}${bs.map(b => `<span class="bdg bdg-${b}" role="button" tabindex="0" data-act="badge" data-b="${b}" aria-label="Badge: ${esc(BADGES[b].name)}"></span>`).join('')}</span>`;
 }
 /** Tap a badge: a small card with its name, under the badge (or above it near the bottom of the screen). */
 function showBadge(el) {
-  const b = BADGES[el.dataset.b];
+  const rk = RANKS.find(r => 'r-' + r.id === el.dataset.b);
+  const b = rk ? { name: rk.name, kind: `Rank · ${rk.need}+ wins`, cls: 'rank bdg-' + el.dataset.b } : BADGES[el.dataset.b] && { ...BADGES[el.dataset.b], kind: 'Badge', cls: el.dataset.b };
   if (!b) return;
   hideBadge();
   const t = document.createElement('div');
   t.className = 'btip'; t.setAttribute('role', 'status');
-  t.innerHTML = `<span class="bdg bdg-${el.dataset.b}"></span><span><small>Badge</small><b>${esc(b.name)}</b></span>`;
+  t.innerHTML = `<span class="bdg bdg-${b.cls}"></span><span><small>${b.kind}</small><b>${esc(b.name)}</b></span>`;
   document.body.appendChild(t);
   const r = el.getBoundingClientRect(), w = t.offsetWidth, h = t.offsetHeight, cx = r.left + r.width / 2;
   const left = Math.max(8, Math.min(innerWidth - w - 8, cx - 30));
@@ -239,7 +246,7 @@ function parseRoute() {
   // Invite links carry the sender's name after a ~ (#g-<id>~Jack) so it can be shown before logging in.
   if (h.startsWith('g-')) { const [id, from] = h.slice(2).split('~'); let name = ''; try { name = decodeURIComponent(from || ''); } catch {} return { view: 'game', id, from: name.slice(0, 24) }; }
   if (h.startsWith('t-')) return { view: 'tour', id: h.slice(2) };
-  if (['practice', 'rules', 'new', 'tours', 'settings', 'look', 'look-bg', 'look-back', 'challenge', 'players'].includes(h)) return { view: h };
+  if (['practice', 'rules', 'new', 'tours', 'settings', 'look', 'look-bg', 'look-back', 'challenge', 'players', 'ranks'].includes(h)) return { view: h };
   if (h.startsWith('c-')) return { view: 'racer', id: h.slice(2) };
   if (h.startsWith('r-')) { const [id, k] = h.slice(2).split('.'); return { view: 'review', id, k: +k || 0 }; }
   return { view: 'home' };
@@ -312,6 +319,7 @@ function render() {
   else if (v === 'look-back') html = renderPicker('back');
   else if (v === 'challenge') html = isAdmin() ? renderChallenge() : renderHome();
   else if (v === 'players') html = devMode() ? renderPlayers() : renderHome();
+  else if (v === 'ranks') html = renderRanks();
   else if (v === 'review') { const g = gameById(S.route.id); html = !g || !canReview(g) ? renderMissing('game') : S.route.k ? renderDealReview(g, S.route.k) : renderReview(g); }
   else if (v === 'racer') html = isAdmin() ? renderRacer(S.route.id) : renderHome();
   else if (v === 'practice') html = renderGame(S.practice);
@@ -328,7 +336,7 @@ function render() {
   const f = document.activeElement, fid = f && f.id && app.contains(f) ? f.id : null;
   const caret = fid && 'selectionStart' in f ? f.selectionStart : null;
   const gl = app.querySelector('.glist'), glTop = gl ? gl.scrollTop : 0;
-  app.innerHTML = html + (tabs ? tabBar(v) : '');
+  app.innerHTML = html + (tabs ? tabBar(v) : '') + (S.rankUp != null && !gated && !S.endModal ? renderRankUp(S.rankUp) : '');
   const gl2 = app.querySelector('.glist'); if (gl2 && glTop) gl2.scrollTop = glTop;
   const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
   setVal('tname', S.tname); setVal('pname', S.form.name); setVal('phandle', S.form.handle); setVal('opp', S.form.opp); setVal('deals', S.form.deals); setVal('email', S.form.email); setVal('pw', S.form.pw); setVal('pwdel', '');
@@ -555,7 +563,8 @@ function renderHome() {
   const palette = `<button class="iconbtn" data-act="go" data-to="look" aria-label="Customise">${ICON.palette}</button>`;
   const trophy = isAdmin() ? `<button class="iconbtn dotted" data-act="go" data-to="challenge" aria-label="Challenge${S.raceNew ? ', someone new has finished' : ''}">${ICON.trophy}${S.raceNew ? '<span class="redot"></span>' : ''}</button>` : '';
   const people = devMode() ? `<button class="iconbtn dotted" data-act="go" data-to="players" aria-label="Players">${ICON.people}</button>` : '';
-  const head = topBar(esc(S.myName || 'Flops'), gear + people, trophy + palette).replace('class="topbar"', `class="topbar${trophy || people ? ' two' : ''}"`);
+  const rank = rankButton();
+  const head = topBar(esc(S.myName || 'Flops'), gear + people, trophy + rank + palette).replace('class="topbar"', `class="topbar ${trophy ? 'three' : 'two'}"`);
   const mine = Object.values(S.games).filter(g => (g.p1 === S.me || g.p2 === S.me) && (INVITE_LINKS || g.p2));
   const turnFirst = (a, b) => (myTurnState(b).cls === 'turn') - (myTurnState(a).cls === 'turn') || (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
   // Invites to you sit on top; cancelled invites (and ones you declined) disappear.
@@ -975,8 +984,7 @@ async function checkRacer(uid) {
 /* ---------------- Players: everyone's wins against real players (Developer mode only) ---------------- */
 // Every online match is between two real players (practice games against the bot never leave the phone),
 // and nobody has a match from before they made their account, so this counts every win since they joined.
-const RANKS = [['Diamond', 500], ['Gold 3', 250], ['Gold 2', 200], ['Gold 1', 150], ['Silver 3', 100], ['Silver 2', 75], ['Silver 1', 50], ['Bronze 3', 25], ['Bronze 2', 15], ['Bronze 1', 5]];
-const rankFor = w => (RANKS.find(([, n]) => w >= n) || [''])[0];
+const rankFor = w => { const i = rankIndex(w); return i < 0 ? '' : RANKS[i].name; };
 async function loadPlayers() {
   if (!S.api || !devMode() || loadPlayers.busy) return;
   loadPlayers.busy = true;
@@ -987,7 +995,7 @@ async function loadPlayers() {
     const rows = {};
     const row = uid => rows[uid] || (rows[uid] = { uid, pl: 0, w: 0, d: 0, l: 0 });
     Object.values(games).forEach(g => {
-      if (!g || g.local || !g.p1 || !g.p2 || g.p1 === g.p2 || ['invited', 'declined', 'cancelled', 'waiting'].includes(g.status)) return;
+      if (!countable(g)) return;
       const T = matchTotals(g);
       if (!T.done) return;
       [['p1', 'p2'], ['p2', 'p1']].forEach(([a, b]) => {
@@ -997,7 +1005,7 @@ async function loadPlayers() {
     });
     S.players = Object.values(rows).map(r => {
       const p = profiles[r.uid] || {};
-      if (r.uid !== S.me) { if (p.name) S.names[r.uid] = p.name; if (p.username) S.handles[r.uid] = p.username; }
+      if (r.uid !== S.me) { if (p.name) S.names[r.uid] = p.name; if (p.username) S.handles[r.uid] = p.username; S.wins[r.uid] = r.w; }
       return { ...r, name: p.name || '', handle: p.username || '' };
     }).sort((x, y) => y.w - x.w || y.pl - x.pl || (x.name || x.handle).localeCompare(y.name || y.handle));
     S.playersGames = Object.keys(games).length;
@@ -1013,6 +1021,82 @@ function renderPlayers() {
   return `${topBar('Players', backBtn(), reload)}
   <p class="lnote small muted">${ps.length} player${ps.length === 1 ? '' : 's'} · ${matches} finished match${matches === 1 ? '' : 'es'}. Wins against real players since each account was made. Only Developer mode shows this.</p>
   ${ps.length ? `<div class="rows">${ps.map(row).join('')}</div>` : '<div class="empty">No finished matches yet.</div>'}`;
+}
+
+/* ---------------- ranks: badges earned by winning against real players ---------------- */
+// Your wins are counted from all your finished matches (fetched in full once, then kept up to date from your live games)
+// and saved on your profile as `wins`, so everyone else can show your rank badge next to your name.
+let savedWins = null, winsTries = 0;
+async function loadWins(profileWins) {
+  if (!S.api || S.myResults || loadWins.busy) return;
+  loadWins.busy = true;
+  if (savedWins == null) savedWins = profileWins == null ? -1 : profileWins;
+  if (profileWins != null) S.myWins = profileWins; // show the saved count while the matches load
+  try {
+    const games = Object.values(await S.api.gamesOf(S.me));
+    S.myResults = resultsOf(games, S.me);
+    countWins(true);
+  } catch (err) { console.warn('Wins not counted yet', err); if (winsTries++ < 4) setTimeout(() => loadWins(), 15000 * winsTries); }
+  finally { loadWins.busy = false; }
+}
+/** Bring your results up to date from your live games, save the count if it changed, and check for a new rank. */
+function countWins(first) {
+  if (!S.myResults || !S.me) return;
+  Object.assign(S.myResults, resultsOf(Object.values(S.games), S.me));
+  const n = Object.values(S.myResults).filter(r => r === 'w').length;
+  const changed = n !== S.myWins;
+  S.myWins = n;
+  if (n !== savedWins) { savedWins = n; S.api.setWins(n).catch(err => { console.warn('Wins not saved yet', err); savedWins = -1; }); }
+  checkRankUp();
+  if (changed || first) render();
+}
+const RANK_KEY = () => 'flops-rank-' + S.me;
+function seeRank(ix) { if (ix != null) try { localStorage.setItem(RANK_KEY(), String(ix)); } catch {} }
+/** A new rank you haven't seen yet: show the pop-up once. */
+function checkRankUp() {
+  const ix = rankIndex(S.myWins);
+  let seen = -1; try { const v = localStorage.getItem(RANK_KEY()); if (v != null) seen = +v; } catch {}
+  if (ix > seen && S.rankUp !== ix) { S.rankUp = ix; fx.win(); }
+  else if (ix < seen) seeRank(ix);
+}
+const rankSrc = id => `ranks/${id}.svg?v=1`;
+const ringSvg = (pct, col) => `<svg class="rring" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17.5" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="3"/><circle cx="20" cy="20" r="17.5" fill="none" stroke="${col}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${(pct * 110).toFixed(1)} 200" transform="rotate(-90 20 20)"/></svg>`;
+/** Home screen button: your rank badge in a ring that fills up towards the next rank. Greyed-out Bronze 1 before your first. */
+function rankButton() {
+  const p = rankProgress(S.myWins), r = RANKS[Math.max(0, p.ix)];
+  const label = p.ix < 0 ? `Ranks: ${S.myWins} of 5 wins to Bronze 1` : `Ranks: ${r.name}, ${S.myWins} wins`;
+  return `<button class="iconbtn rankbtn" data-act="go" data-to="ranks" aria-label="${label}">${ringSvg(p.pct, RING[tierOf(p.ix < 0 ? 0 : p.ix)])}<img src="${rankSrc(r.id)}" alt="" class="${p.ix < 0 ? 'grey' : ''}"></button>`;
+}
+// Road map positions, bottom (Bronze 1) to top (Diamond), on a 360 × 640 grid.
+const ROAD = [[90, 584], [250, 549], [110, 501], [255, 445], [105, 393], [250, 340], [110, 288], [255, 236], [110, 184], [180, 82]];
+function roadPath(upto) {
+  let d = `M${ROAD[0][0]} ${ROAD[0][1]}`;
+  for (let i = 1; i <= upto; i++) { const [x0, y0] = ROAD[i - 1], [x1, y1] = ROAD[i]; d += ` C${x0} ${(y0 + y1) / 2} ${x1} ${(y0 + y1) / 2} ${x1} ${y1}`; }
+  return d;
+}
+function renderRanks() {
+  const w = S.myWins, p = rankProgress(w), cur = p.ix;
+  const r = RANKS[Math.max(0, cur)], next = RANKS[cur + 1];
+  const head = `<div class="rkhead"><img src="${rankSrc(r.id)}" alt="" class="${cur < 0 ? 'grey' : ''}"><div class="rkhi"><b>${cur < 0 ? 'No rank yet' : r.name} · ${w} win${w === 1 ? '' : 's'}</b>
+    <div class="rkbar"><i style="width:${(p.pct * 100).toFixed(1)}%;background:${RING[tierOf(cur < 0 ? 0 : cur)]}"></i></div>
+    <small>${next ? `${next.need - w} more win${next.need - w === 1 ? '' : 's'} to ${next.name}` : 'Top rank reached'}</small></div></div>`;
+  const pc = (x, y) => `left:${(x / 3.6).toFixed(2)}%;top:${(y / 6.4).toFixed(2)}%`;
+  const nodes = RANKS.map((rk, i) => `<div class="rnode ${i === cur ? 'cur' : i > cur ? 'lock' : ''} ${rk.id === 'diamond' ? 'dia' : ''}" style="${pc(...ROAD[i])}"><img src="${rankSrc(rk.id)}" alt=""><b>${rk.name}</b><small>${i <= cur ? '✓ ' : ''}${rk.need} wins</small></div>`).join('');
+  const you = cur < 0 ? [ROAD[0][0] + 78, ROAD[0][1] + 6] : [ROAD[cur][0], ROAD[cur][1] - 50];
+  return `${backBar('Ranks')}${head}
+  <div class="rkroad" role="img" aria-label="${cur < 0 ? 'No rank yet' : 'You are ' + r.name}, ${w} wins">
+    <svg viewBox="0 0 360 640" aria-hidden="true"><path d="${roadPath(9)}" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="10" stroke-linecap="round" stroke-dasharray="1 16"/>${cur > 0 ? `<path d="${roadPath(cur)}" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/>` : ''}</svg>
+    ${nodes}<span class="ryou" style="${pc(you[0], you[1])}">YOU · ${w}</span>
+  </div>
+  <p class="lnote small muted">Every match you win against a real player counts, back to when you made your account. Games against the bot don't.</p>`;
+}
+function renderRankUp(ix) {
+  const r = RANKS[ix];
+  if (!r) return '';
+  return `<div class="modal" data-act="rankok"><div class="rankup" role="dialog" aria-modal="true" aria-labelledby="rkt">
+    <img src="${rankSrc(r.id)}" alt="">
+    <div class="rk">Rank up!</div><h2 id="rkt">${r.name}</h2><p>You've won ${r.need} matches</p>
+    <button class="btn go wide" data-act="rankok">NICE</button></div></div>`;
 }
 
 function announceUnlocks(before, after) {
@@ -1608,6 +1692,7 @@ async function act(a, el, e) {
     case 'badge': showBadge(el); return;
     case 'rcheck': checkRacer(el.dataset.id); return;
     case 'players-reload': S.players = null; loadPlayers(); return;
+    case 'rankok': seeRank(S.rankUp); S.rankUp = null; return render();
     case 'rvopen': if (S.endModal) markEndSeen(S.endModal); S.endModal = null; return go('r-' + el.dataset.id);
     case 'rvseat': S.rvSeat = el.dataset.s === 'p2' ? 'p2' : 'p1'; return render();
     case 'go': return go(el.dataset.to || '');
@@ -1881,6 +1966,7 @@ function mergeGames() {
   S.games = Object.assign({}, ...Object.values(S.tgames), S.gx, S.g1, S.g2);
   if (!INVITE_LINKS) clearLinkGames();
   scheduleAch();
+  countWins();
 }
 /** While invite links are off, delete your own link games nobody has joined (made before links were turned off). */
 const clearedLinks = new Set();
@@ -1980,6 +2066,7 @@ async function loadProfile(api, tries = 0) {
     const prof = await api.myProfile();
     applyProfile(prof);
     if (S.myHandle) { if (prof.ach) scheduleAch(); else initAch(); }
+    if (S.myHandle) loadWins(prof.wins);
     if (isAdmin()) loadRace(true);
     try { localStorage.setItem('flops-prof-' + S.me, JSON.stringify({ name: S.myName, username: S.myHandle, hidden: S.hidden })); } catch {}
     if (!resumeInvite()) render(); // a link opened before signing up: go back to it
