@@ -1,7 +1,7 @@
 // Customise: table backgrounds, card backs, and the achievements that unlock them.
 // Achievements only count matches against real players, and only matches started after the
 // player's counters were created (ach.since), so everyone starts from zero.
-import { matchTotals } from './cards.js?v=53';
+import { matchTotals } from './cards.js?v=54';
 
 /** Table backgrounds. Ocean is the app's own look. base: a plain colour the list rows and panels are shaded from. */
 export const BGS = {

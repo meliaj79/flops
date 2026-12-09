@@ -5,6 +5,7 @@
 export const BADGES = {
   pride: { name: '“I’m the only gay in the village”' },
   dev: { name: 'Developer' },
+  goat: { name: 'G.O.A.T' }, // the first player to unlock all 7 achievements
 };
 
 /** @username → its badges. */
