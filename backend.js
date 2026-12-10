@@ -83,13 +83,13 @@ function makeBackend(db, auth, me, fb) {
       const s = await db.doc('usernames/' + handle).get();
       return s.exists ? s.data().uid : null;
     },
-    /** Map of id → { name, username } for other players. */
-    async profiles(ids) {
+    /** Map of id → { name, username, wins } for other players. fresh: read the database again instead of the saved copy. */
+    async profiles(ids, fresh) {
       const out = {};
       await Promise.all(ids.map(async id => {
-        if (id in nameCache) { out[id] = nameCache[id]; return; }
+        if (!fresh && id in nameCache) { out[id] = nameCache[id]; return; }
         try { const s = await db.doc('players/' + id).get(); const d = s.exists ? s.data() : {}; nameCache[id] = { name: d.name || '', username: d.username || '', wins: d.wins || 0 }; out[id] = d; }
-        catch { out[id] = {}; }
+        catch { if (id in nameCache) out[id] = nameCache[id]; }
       }));
       return out;
     },
