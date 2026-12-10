@@ -1,14 +1,14 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, handKind, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=58';
-import { connect } from './backend.js?v=58';
-import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=58';
-import { BADGES, HOLDERS } from './badges.js?v=58';
-import { RANKS, RING, tierOf, rankIndex, rankProgress, countable, resultsOf } from './ranks.js?v=58';
-import * as B2 from './big2.js?v=58';
-import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS, AUTOSPLIT_USERS, bestSplit } from './review.js?v=58';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, handKind, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=59';
+import { connect } from './backend.js?v=59';
+import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=59';
+import { BADGES, HOLDERS } from './badges.js?v=59';
+import { RANKS, RING, tierOf, rankIndex, rankProgress, countable, resultsOf } from './ranks.js?v=59';
+import * as B2 from './big2.js?v=59';
+import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS, AUTOSPLIT_USERS, bestSplit } from './review.js?v=59';
 
-const VERSION = '1.0.58';
+const VERSION = '1.0.59';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -123,14 +123,30 @@ function nameOf(id) {
 }
 let wantIds = new Set();
 function want(id) { if (id && id !== 'bot' && id !== 'you') wantIds.add(id); return nameOf(id); }
+// When each player's profile (and so their win count, for the rank badge) was last fetched. A name known from
+// somewhere else, like the Challenge list, still needs this, and win counts are fetched again after a few minutes.
+const winsAt = new Map();
+const WINS_FRESH = 5 * 60 * 1000;
 async function resolveNames() {
-  const miss = [...wantIds].filter(i => !(i in S.names) && !S.pending.has(i));
+  const now = Date.now();
+  const miss = [...wantIds].filter(i => (!(i in S.names) || !(now - (winsAt.get(i) || 0) < WINS_FRESH)) && !S.pending.has(i));
   wantIds = new Set();
   if (!miss.length || !S.api) return;
   miss.forEach(i => S.pending.add(i));
-  const ps = await S.api.profiles(miss).catch(() => ({}));
-  miss.forEach(i => { S.names[i] = (ps[i] && ps[i].name) || ''; if (ps[i] && ps[i].username) S.handles[i] = ps[i].username; if (ps[i] && ps[i].wins) S.wins[i] = ps[i].wins; });
-  render();
+  const ps = await S.api.profiles(miss, true).catch(() => ({}));
+  let changed = false;
+  miss.forEach(i => {
+    S.pending.delete(i);
+    const p = ps[i];
+    if (!p) { winsAt.set(i, Date.now() - WINS_FRESH + 30000); if (!(i in S.names)) { S.names[i] = ''; changed = true; } return; } // try again in 30s
+    winsAt.set(i, Date.now());
+    const name = p.name || S.names[i] || '', w = p.wins || 0;
+    if (name !== S.names[i] || (p.username && p.username !== S.handles[i]) || w !== (S.wins[i] || 0)) changed = true;
+    S.names[i] = name;
+    if (p.username) S.handles[i] = p.username;
+    S.wins[i] = w;
+  });
+  if (changed) render();
 }
 /* ---------------- badges ---------------- */
 /** A player's badges, found by their @username. */
@@ -142,6 +158,7 @@ function badgesOf(id) {
 /** A player's win count: yours counted from your matches, everyone else's from their profile. */
 const winsOf = id => (id === S.me || id === 'you' ? S.myWins : S.wins[id] || 0);
 function nm(id, text) {
+  if (id && id !== S.me && id !== 'bot' && id !== 'you') wantIds.add(id); // make sure their win count (rank badge) gets fetched
   const bs = badgesOf(id), rx = id && id !== 'bot' ? rankIndex(winsOf(id)) : -1;
   if (!bs.length && rx < 0) return text;
   const rank = rx < 0 ? '' : `<span class="bdg bdg-rank bdg-r-${RANKS[rx].id}" role="button" tabindex="0" data-act="badge" data-b="r-${RANKS[rx].id}" aria-label="Rank: ${RANKS[rx].name}"></span>`;
@@ -925,8 +942,8 @@ async function loadRace(announce) {
   try {
     const m = await S.api.racers();
     S.race = Object.entries(m).filter(([, p]) => p && p.ach && p.username)
-      .map(([uid, p]) => ({ uid, name: p.name || '', handle: p.username, ach: p.ach, n: doneCount(p.ach), at: p.ach.allAt || 0 }));
-    S.race.forEach(r => { if (r.uid !== S.me) { S.names[r.uid] = r.name; S.handles[r.uid] = r.handle; } });
+      .map(([uid, p]) => ({ uid, name: p.name || '', handle: p.username, ach: p.ach, n: doneCount(p.ach), at: p.ach.allAt || 0, wins: p.wins || 0 }));
+    S.race.forEach(r => { if (r.uid !== S.me) { S.names[r.uid] = r.name; S.handles[r.uid] = r.handle; S.wins[r.uid] = r.wins; winsAt.set(r.uid, Date.now()); } });
     let seen = []; try { seen = JSON.parse(localStorage.getItem(SEEN_KEY)) || []; } catch {}
     const fresh = finishers().filter(r => !seen.includes(r.uid));
     S.raceNew = fresh.length > 0;
