@@ -1,6 +1,6 @@
 // Rank badges, earned by winning matches against real players.
 // Every finished online match counts, back to when the account was made (practice games against the bot never leave the phone).
-import { matchTotals } from './cards.js?v=59';
+import { matchTotals } from './cards.js?v=60';
 
 export const RANKS = [
   { id: 'bronze1', name: 'Bronze 1', need: 5 },

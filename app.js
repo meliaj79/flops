@@ -1,14 +1,14 @@
 // Flops UI: home, new game, tourneys, settings, match table, practice.
 // Renders from state `S`; all online writes go through backend.js.
-import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, handKind, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=59';
-import { connect } from './backend.js?v=59';
-import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=59';
-import { BADGES, HOLDERS } from './badges.js?v=59';
-import { RANKS, RING, tierOf, rankIndex, rankProgress, countable, resultsOf } from './ranks.js?v=59';
-import * as B2 from './big2.js?v=59';
-import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS, AUTOSPLIT_USERS, bestSplit } from './review.js?v=59';
+import { RN, SUITS, SYM, SUIT_NAMES, rv, isJoker, bestOmaha, handName, handKind, dealCards, randHex, newId, scoreDeal, matchTotals, fmt, botPicks } from './cards.js?v=60';
+import { connect } from './backend.js?v=60';
+import { BGS, BACKS, GOALS, DEFAULT_LOOK, TESTERS, ADMINS, isUnlocked, progress, newAch, countAch, doneCount, allDone } from './looks.js?v=60';
+import { BADGES, HOLDERS } from './badges.js?v=60';
+import { RANKS, RING, tierOf, rankIndex, rankProgress, countable, resultsOf } from './ranks.js?v=60';
+import * as B2 from './big2.js?v=60';
+import { reviewable, reviewDeal, whatIf, gameAccuracy, REVIEW_FOR_EVERYONE, REVIEW_USERS, AUTOSPLIT_USERS, bestSplit } from './review.js?v=60';
 
-const VERSION = '1.0.59';
+const VERSION = '1.0.60';
 const HANDLE_RE = /^[a-z0-9_]{3,15}$/;
 /** Invite links (send a game by text or WhatsApp). Off while Flops is in closed testing;
     set to true for the App Store / Google Play release. Links already sent can still be joined. */
@@ -245,6 +245,7 @@ const ICON = {
   home: svg('<path fill="currentColor" d="M12 3 3 10.5V21h6.5v-6h5v6H21V10.5z"/>', 26),
   plus: svg('<rect x="3" y="4" width="11" height="15" rx="2" fill="currentColor" opacity=".55"/><rect x="7" y="2" width="11" height="15" rx="2" fill="currentColor"/><path d="M18 15v6M15 18h6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>', 26),
   reload: svg('<path d="M19 12a7 7 0 1 1-2.1-5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M19.5 3.5v5h-5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>', 24),
+  eye: svg('<path fill="currentColor" d="M12 5C6.5 5 2.7 9.2 1.5 12c1.2 2.8 5 7 10.5 7s9.3-4.2 10.5-7C21.3 9.2 17.5 5 12 5zm0 11.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-2.3a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z"/>', 26),
   people: svg('<circle cx="9" cy="8" r="3.6" fill="currentColor"/><path d="M2 20c0-4 3.1-6.6 7-6.6s7 2.6 7 6.6z" fill="currentColor"/><circle cx="17" cy="9" r="2.8" fill="currentColor" opacity=".6"/><path d="M15.6 13.6c3.6-.4 6.4 1.9 6.4 5.6h-4.4c0-2.3-.7-4.2-2-5.6z" fill="currentColor" opacity=".6"/>', 26),
   trophy: svg('<path fill="currentColor" d="M7 3h10v2h3v3a4 4 0 0 1-4 4h-.3A5 5 0 0 1 13 14.9V18h3v3H8v-3h3v-3.1A5 5 0 0 1 8.3 12H8a4 4 0 0 1-4-4V5h3zm0 4H6v1a2 2 0 0 0 1 1.7zm10 0v2.7A2 2 0 0 0 18 8V7z"/>', 26),
   more: svg('<circle cx="5" cy="12" r="2.4" fill="currentColor"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/><circle cx="19" cy="12" r="2.4" fill="currentColor"/>', 26),
@@ -266,7 +267,7 @@ function parseRoute() {
   // Invite links carry the sender's name after a ~ (#g-<id>~Jack) so it can be shown before logging in.
   if (h.startsWith('g-')) { const [id, from] = h.slice(2).split('~'); let name = ''; try { name = decodeURIComponent(from || ''); } catch {} return { view: 'game', id, from: name.slice(0, 24) }; }
   if (h.startsWith('t-')) return { view: 'tour', id: h.slice(2) };
-  if (['practice', 'rules', 'new', 'tours', 'settings', 'look', 'look-bg', 'look-back', 'challenge', 'players', 'ranks', 'big2'].includes(h)) return { view: h };
+  if (['practice', 'rules', 'new', 'tours', 'settings', 'look', 'look-bg', 'look-back', 'challenge', 'players', 'ranks', 'big2', 'luke'].includes(h)) return { view: h };
   if (h.startsWith('c-')) return { view: 'racer', id: h.slice(2) };
   if (h.startsWith('r-')) { const [id, k] = h.slice(2).split('.'); return { view: 'review', id, k: +k || 0 }; }
   return { view: 'home' };
@@ -281,6 +282,7 @@ function onRoute() {
   if (S.route.view === 'big2' && !S.b2) loadB2();
   if (S.route.view === 'challenge') loadRace(false);
   if (S.route.view === 'players') loadPlayers();
+  if (S.route.view === 'luke') loadSpy();
   if (applyUpdate()) return;
   syncGameSub();
   syncChat();
@@ -341,8 +343,9 @@ function render() {
   else if (v === 'challenge') html = isAdmin() ? renderChallenge() : renderHome();
   else if (v === 'players') html = devMode() ? renderPlayers() : renderHome();
   else if (v === 'ranks') html = renderRanks();
+  else if (v === 'luke') html = canSpy() ? renderSpy() : renderHome();
   else if (v === 'big2') html = devMode() && S.b2 ? renderBig2(S.b2) : renderMissing('game');
-  else if (v === 'review') { const g = gameById(S.route.id); html = !g || !canReview(g) ? renderMissing('game') : S.route.k ? renderDealReview(g, S.route.k) : renderReview(g); }
+  else if (v === 'review') { const g = gameById(S.route.id); html = !g || !(canReview(g) || spyReview(g)) ? renderMissing('game') : S.route.k ? renderDealReview(g, S.route.k) : renderReview(g); }
   else if (v === 'racer') html = isAdmin() ? renderRacer(S.route.id) : renderHome();
   else if (v === 'practice') html = renderGame(S.practice);
   else if (v === 'game') { const g = S.games[S.route.id]; html = !g ? renderMissing('match') : isInvite(g) || isClosed(g) ? renderPending(g) : renderGame(g); }
@@ -587,7 +590,8 @@ function renderHome() {
   const trophy = isAdmin() ? `<button class="iconbtn dotted" data-act="go" data-to="challenge" aria-label="Challenge${S.raceNew ? ', someone new has finished' : ''}">${ICON.trophy}${S.raceNew ? '<span class="redot"></span>' : ''}</button>` : '';
   const people = devMode() ? `<button class="iconbtn dotted" data-act="go" data-to="players" aria-label="Players">${ICON.people}</button>` : '';
   const rank = rankButton();
-  const head = topBar(esc(S.myName || 'Flops'), gear + people, trophy + rank + palette).replace('class="topbar"', `class="topbar ${trophy ? 'three' : 'two'}"`);
+  const spy = canSpy() ? `<button class="iconbtn" data-act="go" data-to="luke" aria-label="@${SPY_HANDLE}'s games">${ICON.eye}</button>` : '';
+  const head = topBar(esc(S.myName || 'Flops'), gear + people, spy + trophy + rank + palette).replace('class="topbar"', `class="topbar ${spy && trophy ? 'four' : spy || trophy ? 'three' : 'two'}"`);
   const mine = Object.values(S.games).filter(g => (g.p1 === S.me || g.p2 === S.me) && (INVITE_LINKS || g.p2));
   const turnFirst = (a, b) => (myTurnState(b).cls === 'turn') - (myTurnState(a).cls === 'turn') || (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
   // Invites to you sit on top; cancelled invites (and ones you declined) disappear.
@@ -1007,6 +1011,75 @@ async function checkRacer(uid) {
   render();
 }
 
+/* ---------------- @lukestrong's games: every match he's played or is playing, with scores and accuracy (only @jack) ---------------- */
+const SPY_HANDLE = 'lukestrong';
+const canSpy = () => S.myHandle === 'jack';
+/** Luke's seat in one of his games, when you're not in it yourself. */
+const spySeat = g => (canSpy() && S.spy && S.spy.uid && S.spy.games && S.spy.games[g.id] && g.p1 !== S.me && g.p2 !== S.me ? (g.p1 === S.spy.uid ? 'p1' : 'p2') : null);
+const spyReview = g => !!(canSpy() && S.spy && S.spy.games && S.spy.games[g.id] && reviewable(g) && reviewCount(g) > 0);
+async function loadSpy() {
+  if (!S.api || !canSpy() || loadSpy.busy) return;
+  loadSpy.busy = true;
+  if (!S.spy || !S.spy.games) S.spy = 'loading';
+  render();
+  try {
+    const uid = await S.api.lookupHandle(SPY_HANDLE);
+    if (!uid) throw new Error('no such player');
+    const all = await S.api.gamesOf(uid);
+    const games = {};
+    Object.values(all).forEach(g => { if (g.p1 && g.p2 && !['invited', 'declined', 'cancelled', 'waiting'].includes(g.status)) games[g.id] = g; });
+    S.spy = { uid, games, at: Date.now() };
+  } catch (err) { console.warn("Luke's games not loaded", err); if (!S.spy || !S.spy.games) S.spy = 'error'; }
+  finally { loadSpy.busy = false; }
+  render();
+}
+/** Accuracy is worked out one game at a time, so the screen stays smooth. */
+function spyAcc(g, seat, queue) {
+  if (!reviewable(g)) return '<span class="muted">–</span>';
+  const total = reviewCount(g);
+  if (!total) return '<span class="muted">–</span>';
+  let a = S.rv[g.id];
+  if (!a || a.total !== total || a.n < a.total) {
+    if (!queue.started && !Object.values(S.rv).some(x => x && x.busy)) { queue.started = true; a = analysis(g); }
+    return '<span class="muted">…</span>';
+  }
+  const f = x => (x == null ? '–' : x.toFixed(1) + '%');
+  return `${f(accOf(a, seat))} <span class="muted">· ${f(accOf(a, otherSeat(seat)))}</span>`;
+}
+function renderSpy() {
+  const reload = `<button class="iconbtn" data-act="spy-reload" aria-label="Reload">${ICON.reload}</button>`;
+  const head = topBar(`@${SPY_HANDLE}`, backBtn(), reload);
+  const sp = S.spy;
+  if (!sp || sp === 'loading') return `${head}<div class="pad"><div class="empty">Loading their games…</div></div>`;
+  if (sp === 'error') return `${head}<div class="pad"><div class="empty">Couldn't load their games. Check your connection and tap reload.</div></div>`;
+  const uid = sp.uid, list = Object.values(sp.games).sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+  const seatIn = g => (g.p1 === uid ? 'p1' : 'p2');
+  const live = list.filter(g => !matchTotals(g).done), done = list.filter(g => matchTotals(g).done);
+  let w = 0, d = 0, l = 0;
+  done.forEach(g => { const T = matchTotals(g), st = seatIn(g); if (T.winner === 'draw') d++; else if (T.winner === st) w++; else l++; });
+  const queue = {};
+  const row = g => {
+    const st = seatIn(g), os = otherSeat(st), opp = g[os], T = matchTotals(g);
+    const name = want(opp);
+    const result = T.done
+      ? (T.winner === 'draw' ? '<span class="drew">Draw</span>' : T.winner === st ? '<span class="won">Won</span>' : '<span class="lost">Lost</span>') + ' · ' + (T.resigned ? (T.resigned === st ? 'he resigned' : `${esc(name)} resigned`) : esc(endReason(g, T)))
+      : `<span class="turn">Playing</span> · ${esc(dealLabel(g, g.deal || 1))}`;
+    const tap = spyReview(g) ? `data-act="go" data-to="r-${esc(g.id)}"` : '';
+    return `<button class="grow-row spyrow" ${tap}>
+      ${avatar(opp, 'lg')}
+      <div class="gi"><div class="t">vs ${nm(opp, esc(name))}</div><div class="s">${esc(variantTag(g))}${result}</div><div class="s spyacc">Accuracy ${spyAcc(g, st, queue)}</div></div>
+      <div class="gr"><div class="spysc num">${fmt(T[st])}<span>–</span>${fmt(T[os])}</div><div class="ago">${ago(g.updatedAt || g.createdAt)}</div></div>
+    </button>`;
+  };
+  return `${head}
+  <div class="phead">${avatar(uid, 'xl')}<h2>${nm(uid, esc(want(uid)))}</h2><div class="h">${list.length} match${list.length === 1 ? '' : 'es'} · ${w} won · ${d} drawn · ${l} lost</div></div>
+  <p class="lnote small muted">Scores read Luke first. Accuracy is Luke's, then his opponent's. Tap a match for the hand-by-hand review.</p>
+  <div class="listhead">Playing now (${live.length})</div>
+  <div class="rows">${live.length ? live.map(row).join('') : '<div class="pad"><div class="empty">No matches running.</div></div>'}</div>
+  <div class="listhead">Finished (${done.length})</div>
+  <div class="rows">${done.length ? done.map(row).join('') : '<div class="pad"><div class="empty">No finished matches yet.</div></div>'}</div>`;
+}
+
 /* ---------------- Players: everyone's wins against real players (Developer mode only) ---------------- */
 // Every online match is between two real players (practice games against the bot never leave the phone),
 // and nobody has a match from before they made their account, so this counts every win since they joined.
@@ -1384,7 +1457,7 @@ function renderEnd(g, T, seat, verdict) {
 
 /* ---------------- game review: accuracy, like chess (Flops and Royal Flops) ---------------- */
 const LBL = { Best: ['#33c46b', '★'], Excellent: ['#7ec850', '!'], Good: ['#8fb3c7', '✓'], Inaccuracy: ['#e6b422', '?!'], Mistake: ['#f08a2c', '?'], Blunder: ['#f0436a', '??'] };
-const gameById = id => S.games[id] || (S.practice && S.practice.id === id ? S.practice : null);
+const gameById = id => S.games[id] || (S.practice && S.practice.id === id ? S.practice : null) || (S.spy && S.spy.games && S.spy.games[id]) || null;
 const seatName = (g, seat) => (g[seat] === S.me || g[seat] === 'you' ? 'You' : want(g[seat]));
 const otherSeat = seat => (seat === 'p1' ? 'p2' : 'p1');
 /** Deals to review: every scored deal, plus (when someone resigned) the unfinished deal if either player had locked in. */
@@ -1408,6 +1481,7 @@ function analysis(g) {
       if (a.n < a.total) setTimeout(step, 0); else a.busy = false;
       const v = S.route.view;
       if ((v === 'review' && S.route.id === g.id) || S.endModal === g.id) { if (a.n === a.total || a.n % 5 === 0) render(); }
+      else if (v === 'luke' && a.n === a.total) render();
     };
     setTimeout(step, 30);
   }
@@ -1431,7 +1505,7 @@ function endAccuracy(g, seat) {
   return `<div class="eacc"><div class="v hi">${pctHtml(ready ? accOf(a, seat) : null, ready)}</div><div class="mid">Accuracy</div><div class="v">${pctHtml(ready ? accOf(a, o) : null, ready)}</div></div>`;
 }
 function renderReview(g) {
-  const a = analysis(g), T = matchTotals(g), me = seatOf(g) || 'p1', them = otherSeat(me);
+  const a = analysis(g), T = matchTotals(g), me = spySeat(g) || seatOf(g) || 'p1', them = otherSeat(me);
   const side = s => `<div class="who">${avatar(g[s], 'lg')}<span class="wn">${nm(g[s], esc(seatName(g, s)))}</span><span class="big">${pctHtml(accOf(a, s), a.n === a.total)}</span><span class="sc">${fmt(T[s])} pts</span></div>`;
   const count = (s, l) => a[s].filter(x => x && x.label === l).length;
   const cellR = (s, i) => { const x = a[s][i], done = i < a.n; return `<span class="p">${done && !x ? '<span class="lchip wait">Not played</span>' : chipL(x && x.label)}<small>${esc(seatName(g, s))}${x ? ' · ' + Math.round(x.acc) + '%' : ''}</small></span>`; };
@@ -1469,8 +1543,8 @@ function explain(x) {
 function renderDealReview(g, k) {
   const a = analysis(g), T = matchTotals(g), n = a.total;
   if (k < 1 || k > n) return renderReview(g);
-  if (S.rvFor !== g.id) { S.rvFor = g.id; S.rvSeat = seatOf(g) || 'p1'; }
-  const seat = S.rvSeat, opp = otherSeat(seat), me = seatOf(g) || 'p1';
+  if (S.rvFor !== g.id) { S.rvFor = g.id; S.rvSeat = spySeat(g) || seatOf(g) || 'p1'; }
+  const seat = S.rvSeat, opp = otherSeat(seat), me = spySeat(g) || seatOf(g) || 'p1';
   const x = a[seat][k - 1];
   const seg = [me, otherSeat(me)].map(s => `<button class="${s === seat ? 'on' : ''}" data-act="rvseat" data-s="${s}" aria-pressed="${s === seat}">${esc(seatName(g, s))}</button>`).join('');
   const lo = Math.max(1, Math.min(k - 3, n - 6)), hi = Math.min(n, lo + 6);
@@ -1870,6 +1944,7 @@ async function act(a, el, e) {
     case 'badge': showBadge(el); return;
     case 'rcheck': checkRacer(el.dataset.id); return;
     case 'players-reload': S.players = null; loadPlayers(); return;
+    case 'spy-reload': loadSpy(); return;
     case 'rankok': seeRank(S.rankUp); S.rankUp = null; return render();
     case 'rvopen': if (S.endModal) markEndSeen(S.endModal); S.endModal = null; return go('r-' + el.dataset.id);
     case 'rvseat': S.rvSeat = el.dataset.s === 'p2' ? 'p2' : 'p1'; return render();
